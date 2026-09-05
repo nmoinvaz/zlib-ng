@@ -21,6 +21,11 @@
 Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
     unsigned char *window = s->window;
     uint32_t max_inserts = MAX(2, s->max_insert_count); // spread insert requires min 2
+    /* Carrying the scan state in locals keeps it in callee-saved registers
+       across the longest_match and flush calls, synced back only where a
+       callee reads it. */
+    uint32_t strstart = s->strstart;
+    uint32_t lookahead = s->lookahead;
     int bflush = 0;       /* set if current block must be flushed */
     uint32_t match_len = 0;
 
@@ -32,22 +37,26 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
          * for the next match, plus WANT_MIN_MATCH bytes to insert the
          * string following the next match.
          */
-        if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD)) {
+        if (UNLIKELY(lookahead < MIN_LOOKAHEAD)) {
+            s->strstart = strstart;
+            s->lookahead = lookahead;
             PREFIX(fill_window)(s);
-            if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH)) {
+            strstart = s->strstart;
+            lookahead = s->lookahead;
+            if (UNLIKELY(lookahead < MIN_LOOKAHEAD && flush == Z_NO_FLUSH)) {
                 return need_more;
             }
-            if (UNLIKELY(s->lookahead == 0))
+            if (UNLIKELY(lookahead == 0))
                 break; /* flush the current block */
         }
 
         /* Insert the string window[strstart .. strstart+2] in the
          * dictionary, and set hash_head to the head of the hash chain:
          */
-        if (LIKELY(s->lookahead >= WANT_MIN_MATCH)) {
-            uint32_t str_val = Z_U32_FROM_LE(zng_memread_4(window + s->strstart));
-            uint32_t hash_head = insert_knuth_val(s, s->strstart, str_val);
-            int64_t dist = (int64_t)s->strstart - hash_head;
+        if (LIKELY(lookahead >= WANT_MIN_MATCH)) {
+            uint32_t str_val = Z_U32_FROM_LE(zng_memread_4(window + strstart));
+            uint32_t hash_head = insert_knuth_val(s, strstart, str_val);
+            int64_t dist = (int64_t)strstart - hash_head;
             lc = (uint8_t)str_val;
 
             /* Find the longest match.
@@ -58,58 +67,62 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
                  * of window index 0 (in particular we have to avoid a match
                  * of the string with itself at the start of the input file).
                  */
+                s->strstart = strstart;
+                s->lookahead = lookahead;
                 match_len = FUNCTABLE_CALL(longest_match)(s, (uint32_t)hash_head);
                 /* longest_match() sets match_start */
             }
         } else {
-            lc = window[s->strstart];
+            lc = window[strstart];
         }
 
         if (match_len >= WANT_MIN_MATCH) {
-            Assert(s->strstart <= UINT16_MAX, "strstart should fit in uint16_t");
+            Assert(strstart <= UINT16_MAX, "strstart should fit in uint16_t");
             Assert(s->match_start <= UINT16_MAX, "match_start should fit in uint16_t");
-            check_match(s, s->strstart, s->match_start, match_len);
+            check_match(s, strstart, s->match_start, match_len);
 
-            const uint32_t cont_dist = s->strstart - s->match_start;
+            const uint32_t cont_dist = strstart - s->match_start;
             bflush = zng_tr_tally_dist(s, cont_dist, match_len - STD_MIN_MATCH);
 
-            s->lookahead -= match_len;
+            lookahead -= match_len;
 
             /* Insert new strings in the hash table using a stepped hashing function, saving time */
-            if (LIKELY(s->lookahead >= WANT_MIN_MATCH)) {
-                insert_knuth_spread_static(s, window, s->strstart + 1, match_len - 1 , max_inserts);
+            if (LIKELY(lookahead >= WANT_MIN_MATCH)) {
+                insert_knuth_spread_static(s, window, strstart + 1, match_len - 1 , max_inserts);
             } else {
-                insert_knuth(s, window, s->strstart + 2 - STD_MIN_MATCH + match_len);
+                insert_knuth(s, window, strstart + 2 - STD_MIN_MATCH + match_len);
                 /* If lookahead < WANT_MIN_MATCH, ins_h is garbage, but it does not
                  * matter since it will be recomputed at next deflate call.
                  */
             }
-            s->strstart += match_len;
+            strstart += match_len;
 
             /* A max-length match might continue: keep emitting continuations at the same
              * distance without a full search as long as possible. */
-            if (UNLIKELY(match_len == STD_MAX_MATCH && s->lookahead >= MIN_LOOKAHEAD)) {
+            if (UNLIKELY(match_len == STD_MAX_MATCH && lookahead >= MIN_LOOKAHEAD)) {
                 for (;;) {
                     // Check for continuing match
-                    uint32_t cont_len = max_match_continues(window, s->strstart, cont_dist);
+                    uint32_t cont_len = max_match_continues(window, strstart, cont_dist);
                     if (UNLIKELY(cont_len < 8))
                         break;
 
-                    check_match(s, s->strstart, s->strstart - cont_dist, cont_len);
+                    check_match(s, strstart, strstart - cont_dist, cont_len);
 
                     // Insert match
-                    insert_knuth_spread_static(s, window, s->strstart, cont_len, max_inserts);
-                    s->strstart += cont_len;
-                    s->lookahead -= cont_len;
+                    insert_knuth_spread_static(s, window, strstart, cont_len, max_inserts);
+                    strstart += cont_len;
+                    lookahead -= cont_len;
 
                     // Emit match
                     bflush |= zng_tr_tally_dist(s, cont_dist, cont_len - STD_MIN_MATCH);
 
                     if (UNLIKELY(bflush)) {
+                        s->strstart = strstart;
+                        s->lookahead = lookahead;
                         FLUSH_BLOCK(s, window, 0);
                         bflush = 0;
                     }
-                    if (UNLIKELY(s->lookahead < MIN_LOOKAHEAD)) {
+                    if (UNLIKELY(lookahead < MIN_LOOKAHEAD)) {
                         break; /* not enough lookahead, return to the main loop */
                     }
                 }
@@ -119,13 +132,18 @@ Z_INTERNAL block_state deflate_fast(deflate_state *s, int flush) {
         } else {
             /* No match, output a literal byte */
             bflush = zng_tr_tally_lit(s, lc);
-            s->lookahead--;
-            s->strstart++;
+            lookahead--;
+            strstart++;
         }
-        if (UNLIKELY(bflush))
+        if (UNLIKELY(bflush)) {
+            s->strstart = strstart;
+            s->lookahead = lookahead;
             FLUSH_BLOCK(s, window, 0);
+        }
     }
-    s->insert = s->strstart < (STD_MIN_MATCH - 1) ? s->strstart : (STD_MIN_MATCH - 1);
+    s->strstart = strstart;
+    s->lookahead = lookahead;
+    s->insert = strstart < (STD_MIN_MATCH - 1) ? strstart : (STD_MIN_MATCH - 1);
 
     if (UNLIKELY(flush == Z_FINISH)) {
         FLUSH_BLOCK(s, window, 1);
