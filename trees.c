@@ -84,6 +84,10 @@ void Z_INTERNAL zng_tr_init(deflate_state *s) {
     s->match_floor = STD_MIN_MATCH - 1;
     s->lit_cost_q3 = 0;
 
+    /* deflate_slow prices matches with the previous block's code lengths, none exist yet */
+    memset(s->dyn_ltree, 0, sizeof(s->dyn_ltree));
+    memset(s->dyn_dtree, 0, sizeof(s->dyn_dtree));
+
     s->l_desc.dyn_tree = s->dyn_ltree;
     s->l_desc.stat_desc = &static_l_desc;
 
