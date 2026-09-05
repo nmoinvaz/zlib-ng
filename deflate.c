@@ -124,9 +124,9 @@ static const config configuration_table[10] = {
 /* 5 */ {8,   16,  32,   32, deflate_slow},
 /* 6 */ {8,   16, 128,  128, deflate_slow},
 #else
-/* 3 */ {4,   16,  16,    6, deflate_medium},
-/* 4 */ {4,   28,  32,   24, deflate_medium},
-/* 5 */ {8,   48,  32,   32, deflate_medium_fizzle},
+/* 3 */ {4,   16,  16,    6, deflate_medium_fizzle},
+/* 4 */ {4,   28,  32,   16, deflate_medium_fizzle},
+/* 5 */ {8,   48,  64,   64, deflate_medium_fizzle},
 /* 6 */ {8,   16,  64,   64, deflate_slow},
 #endif
 
