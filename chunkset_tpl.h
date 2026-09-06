@@ -238,8 +238,39 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
         /* The permute tables only cover distances below the chunk width */
         Assert(dist < sizeof(chunk_t), "chunk magazine distance out of range");
         chunk_load = GET_CHUNK_MAG(from, &chunk_mod, dist);
+        goto partial_stride;
     }
 
+    /* Broadcast distances divide the chunk evenly, so every store advances a
+       whole chunk. The constant stride lets the compiler pair adjacent stores
+       into wider ops, and keeps this loop out of the partial-stride path. */
+    if (len <= sizeof(chunk_t)) {
+#ifdef HAVE_MASKED_READWRITE
+        storechunk_masked(out, &chunk_load, len);
+#else
+        storechunk(out, &chunk_load);
+#endif
+        return out + len;
+    }
+
+    while (len >= 4 * sizeof(chunk_t)) {
+        storechunk(out, &chunk_load);
+        storechunk(out + sizeof(chunk_t), &chunk_load);
+        storechunk(out + 2 * sizeof(chunk_t), &chunk_load);
+        storechunk(out + 3 * sizeof(chunk_t), &chunk_load);
+        out += 4 * sizeof(chunk_t);
+        len -= 4 * sizeof(chunk_t);
+    }
+
+    while (len >= sizeof(chunk_t)) {
+        storechunk(out, &chunk_load);
+        out += sizeof(chunk_t);
+        len -= sizeof(chunk_t);
+    }
+
+    goto rem_bytes;
+
+partial_stride:
     if (len <= sizeof(chunk_t)) {
 #ifdef HAVE_MASKED_READWRITE
         storechunk_masked(out, &chunk_load, len);
@@ -268,9 +299,7 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
         out += adv_amount;
     }
 
-#ifdef HAVE_HALF_CHUNK
 rem_bytes:
-#endif
     if (len) {
 #ifdef HAVE_MASKED_READWRITE
         storechunk_masked(out, &chunk_load, len);
