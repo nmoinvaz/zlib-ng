@@ -306,12 +306,14 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #ifdef USE_WIDE_COPY
                     if (LIKELY(dist >= len || dist >= 2 * CHUNKSIZE()))
                         out = DOUBLECHUNKCOPY(out, out - dist, len);
+                    else
+                        out = CHUNKMEMSET(out, out - dist, len, 0);
 #else
                     if (LIKELY(dist >= len || dist > CHUNKSIZE()))
                         out = CHUNKCOPY(out, out - dist, len);
-#endif
                     else
-                        out = CHUNKMEMSET(out, out - dist, len, 0);
+                        out = CHUNKMEMSET_OUTLINE(out, out - dist, len);
+#endif
 #elif defined(HAVE_MASKED_READWRITE)
                     out = CHUNKCOPY_SAFE(out, out - dist, len, safe);
 #else
