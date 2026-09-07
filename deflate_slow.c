@@ -278,7 +278,7 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
 
                         s->lazy2_hits++;
                         /* Keep the hash contiguous over the skipped position. */
-                        if (level >= 9)
+                        if (level >= MIN_ROLL_LEVEL)
                             insert_roll(s, window, next_pos);
                         else
                             insert_knuth(s, window, next_pos);
