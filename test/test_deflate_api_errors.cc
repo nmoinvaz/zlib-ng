@@ -574,8 +574,6 @@ TEST(deflate_api_errors, deflate_init2_bad_method) {
 /* zng_deflateInit2 with out-of-range windowBits:
  * - a raw window larger than MAX_WBITS (-MAX_WBITS - 1) is rejected;
  * - a zlib-wrapped window below MIN_WBITS (MIN_WBITS - 1) is rejected;
- * - an 8-bit window is only allowed with the zlib wrapper, so its raw
- *   form (-MIN_WBITS) is rejected;
  * - a gzip window below MIN_WBITS + 16 (MAX_WBITS + 1) is rejected;
  * - a gzip window above MAX_WBITS + 16 (MAX_WBITS + 16 + 1) is rejected. */
 TEST(deflate_api_errors, deflate_init2_window_bits_out_of_range) {
@@ -585,9 +583,6 @@ TEST(deflate_api_errors, deflate_init2_window_bits_out_of_range) {
     EXPECT_EQ(PREFIX(deflateInit2)(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS - 1, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY),
               Z_STREAM_ERROR);
     EXPECT_EQ(PREFIX(deflateInit2)(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, MIN_WBITS - 1, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY),
-              Z_STREAM_ERROR);
-    /* windowBits == 8 is only allowed with the zlib wrapper. */
-    EXPECT_EQ(PREFIX(deflateInit2)(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MIN_WBITS, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY),
               Z_STREAM_ERROR);
     EXPECT_EQ(PREFIX(deflateInit2)(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, MAX_WBITS + 1, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY),
               Z_STREAM_ERROR);
