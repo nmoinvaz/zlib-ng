@@ -359,8 +359,10 @@ struct ALIGNED_(64) internal_state {
     uint32_t max_dist;
     /* Longest match distance, set by deflateInit2() from the window buffer size */
 
+    uint32_t user_wbits;        /* windowBits the caller asked for, only read for the header */
+
     /* Reserved for future use and alignment purposes */
-    int32_t reserved[17];
+    int32_t reserved[16];
 };
 
 typedef enum {
