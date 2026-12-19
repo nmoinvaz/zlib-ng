@@ -77,6 +77,25 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
         storechunk(out + 24, &c3);
     }
 }
+
+/* Write one whole entry and drop its bits, or return 0 and change nothing when the entry needs the
+   full decode or reaches back past this call's output. */
+static Z_FORCEINLINE int whole_entry(const whole_code *w, unsigned char **out, const unsigned char *beg,
+                                     uint64_t *hold, bits_t *bits) {
+    /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
+    unsigned total = w->total, count = w->count, adv = w->adv, low = w->low;
+    if (LIKELY(total < WHOLE_SPLIT)) {
+        unsigned dist = w->base + (unsigned)((*hold >> w->before) & low);
+        if (LIKELY(dist <= (unsigned)(*out - beg))) {
+            wholecopy(*out + count, *out + count - dist, *out, (uint16_t)low);
+            *out += adv;
+            *hold >>= total;
+            *bits -= (bits_t)total;
+            return 1;
+        }
+    }
+    return 0;
+}
 #endif
 
 #ifdef USE_WIDE_COPY
@@ -151,7 +170,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     code here;                  /* retrieved table entry */
 #ifdef USE_WHOLE
     whole_code const *wcode;    /* local state->whole */
-    whole_code w;               /* retrieved whole entry */
+    const whole_code *w;        /* retrieved whole entry */
 #endif
     unsigned op;                /* code bits, operation, extra bits, or */
                                 /*  window position, window bytes to copy */
@@ -205,32 +224,18 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
         here = lcode[hold & lmask];
         Z_TOUCH(here);
 #ifdef USE_WHOLE
-        w = wcode[hold & lmask];
+        w = wcode + (hold & lmask);
 #endif
         /* No-op on the first iteration: the pre-loop refill already filled hold
            and the lookup above consumes nothing, so bits is still >= 56. Tops
            hold back up on every later iteration. */
         REFILL();
 #ifdef USE_WHOLE
-        if (LIKELY(w.total < WHOLE_SPLIT)) {
-            dist = w.base + (unsigned)((hold >> w.before) & w.low);
-            if (LIKELY(dist <= (unsigned)(out - beg))) {
-                wholecopy(out + w.count, out + w.count - dist, out, w.low);
-                out += w.adv;
-                DROPBITS(w.total);
-                /* The refill put 64 input bits in hold, so after two entries the lookup at the
-                   top still has the bits it needs, even when bits counts fewer. */
-                w = wcode[hold & lmask];
-                if (LIKELY(w.total < WHOLE_SPLIT)) {
-                    dist = w.base + (unsigned)((hold >> w.before) & w.low);
-                    if (LIKELY(dist <= (unsigned)(out - beg))) {
-                        wholecopy(out + w.count, out + w.count - dist, out, w.low);
-                        out += w.adv;
-                        DROPBITS(w.total);
-                    }
-                }
-                continue;
-            }
+        if (LIKELY(whole_entry(w, &out, beg, &hold, &bits))) {
+            /* The refill put 64 input bits in hold, so after two entries the lookup at the
+               top still has the bits it needs, even when bits counts fewer. */
+            whole_entry(wcode + (hold & lmask), &out, beg, &hold, &bits);
+            continue;
         }
 #endif
         old = hold;
