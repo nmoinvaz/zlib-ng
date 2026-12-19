@@ -80,6 +80,7 @@ int32_t Z_EXPORT PREFIX(inflateResetKeep)(PREFIX3(stream) *strm) {
     state->hold = 0;
     state->bits = 0;
     state->lencode = state->distcode = state->next = state->codes;
+    state->whole_fixed = 0;
     state->back = -1;
 #ifdef INFLATE_STRICT
     state->dmax = 32768U;
@@ -311,6 +312,23 @@ void Z_INTERNAL PREFIX(fixedtables)(struct inflate_state *state) {
     state->lenbits = 9;
     state->distcode = distfix;
     state->distbits = 5;
+}
+
+static void fixedwhole(struct inflate_state *state) {
+    uint16_t lens[288];
+    unsigned sym = 0;
+
+    while (sym < 144)
+        lens[sym++] = 8;
+    while (sym < 256)
+        lens[sym++] = 9;
+    while (sym < 280)
+        lens[sym++] = 7;
+    while (sym < 288)
+        lens[sym++] = 8;
+    zng_inflate_whole(state->whole, lens, 288, state->lencode, state->lenbits, state->distcode,
+                      state->distbits);
+    state->whole_fixed = 1;
 }
 
 /*
@@ -746,6 +764,8 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             case 1:                             /* fixed block */
                 PREFIX(fixedtables)(state);
+                if (!state->whole_fixed)
+                    fixedwhole(state);
                 Tracev((stderr, "inflate:     fixed codes block%s\n", state->last ? " (last)" : ""));
                 state->mode = LEN_;             /* decode codes */
                 if (flush == Z_TREES) {
@@ -931,6 +951,9 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 SET_BAD("invalid distances set");
                 break;
             }
+            zng_inflate_whole(state->whole, state->lens, state->nlen, state->lencode, state->lenbits,
+                              state->distcode, state->distbits);
+            state->whole_fixed = 0;
             Tracev((stderr, "inflate:       codes ok\n"));
             state->mode = LEN_;
             if (flush == Z_TREES)

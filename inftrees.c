@@ -434,3 +434,85 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     *bits = root;
     return 0;
 }
+
+/*
+   Build the entries of whole[] from the code lengths in lens[0..nlen-1] and the tables that
+   zng_inflate_table() built from them. Each index of lencode's root gets one or two literals
+   when their codes fit in lenbits, a match of up to WHOLE_LONGEST bytes when its length code,
+   length extra bits and distance code fit and every distance of the code is at least the
+   length, and WHOLE_SPLIT otherwise.
+ */
+void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsigned nlen,
+                                  const code *lcode, unsigned lenbits, const code *dcode,
+                                  unsigned distbits) {
+    const whole_code split = {0, 0, 0, WHOLE_SPLIT, 0, 0};
+    uint16_t count[MAX_BITS + 1] = {0};
+    uint16_t next[MAX_BITS + 1];
+    unsigned size = 1U << lenbits;
+    unsigned dmask = (1U << distbits) - 1;
+    unsigned sym, len, left, i;
+
+    for (sym = 0; sym < nlen; sym++)
+        count[lens[sym]]++;
+    count[0] = 0;
+    left = 1;
+    next[1] = 0;
+    for (len = 1; len <= MAX_BITS; len++) {
+        left = (left << 1) - count[len];
+        if (len < MAX_BITS)
+            next[len + 1] = (uint16_t)((next[len] + count[len]) << 1);
+    }
+    if (left != 0) {                    /* incomplete code: some indexes have no symbol */
+        for (i = 0; i < size; i++)
+            whole[i] = split;
+    }
+
+    for (sym = 0; sym < nlen; sym++) {
+        len = lens[sym];
+        if (len == 0)
+            continue;
+        unsigned rev = zng_bitreverse16(next[len]++) >> (16 - len);
+        if (len > lenbits) {
+            whole[rev & (size - 1)] = split;
+            continue;
+        }
+        code here = lcode[rev];
+        unsigned step = 1U << len;
+        if (here.op == 0) {
+            unsigned rest = lenbits - len;
+            for (i = rev; i < size; i += step) {
+                code two = lcode[i >> len];
+                unsigned pair = two.op == 0 && two.bits <= rest;
+                whole_code w;
+                w.low = (uint16_t)(here.val | (pair ? two.val << 8 : 0));
+                w.base = WHOLE_AWAY;
+                w.before = 63;
+                w.total = (uint8_t)(len + (pair ? two.bits : 0));
+                w.count = (uint8_t)(1 + pair);
+                w.adv = w.count;
+                whole[i] = w;
+            }
+        } else if ((here.op & 16) && here.bits < lenbits) {
+            unsigned extra = here.bits - len;
+            unsigned rest = lenbits - here.bits;
+            for (i = rev; i < size; i += step) {
+                unsigned length = here.val + ((i >> len) & ((1U << extra) - 1));
+                code d = dcode[(i >> here.bits) & dmask];
+                unsigned dlen = d.op & 15;
+                whole_code w = split;
+                if (length <= WHOLE_LONGEST && (d.op & 16) && dlen <= rest && d.val >= length) {
+                    w.low = (uint16_t)((1U << (d.bits - dlen)) - 1);
+                    w.base = d.val;
+                    w.before = (uint8_t)(here.bits + dlen);
+                    w.total = (uint8_t)(here.bits + d.bits);
+                    w.count = 0;
+                    w.adv = (uint8_t)length;
+                }
+                whole[i] = w;
+            }
+        } else {
+            for (i = rev; i < size; i += step)
+                whole[i] = split;
+        }
+    }
+}
