@@ -1214,6 +1214,14 @@ if(WITH_OPTIM)
                 set(WITH_VPCLMULQDQ OFF)
             endif()
         endif()
+        # Skylake-family cores with the JCC erratum microcode decode the inflate_fast loop from the
+        # legacy decoders when its branches cross 32-byte lines
+        check_jcc_erratum_flag()
+        if(JCCFLAG)
+            set_property(SOURCE ${ARCHDIR}/chunkset_sse2.c ${ARCHDIR}/chunkset_ssse3.c ${ARCHDIR}/chunkset_avx2.c
+                ${ARCHDIR}/chunkset_avx512.c APPEND_STRING PROPERTY COMPILE_FLAGS " ${JCCFLAG}")
+            add_feature_info(JCC_ERRATUM 1 "Pad inflate branches for the Intel JCC erratum, using \"${JCCFLAG}\"")
+        endif()
     endif()
 else()
     # If WITH_OPTIM is disabled, we need all the fallbacks.

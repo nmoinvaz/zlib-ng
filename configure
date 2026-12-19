@@ -130,6 +130,7 @@ sse42flag="-msse4.2"
 pclmulflag="-mpclmul"
 vpclmulflag="-mvpclmulqdq"
 xsaveflag="-mxsave"
+jccflag=
 lsxflag="-mlsx"
 lasxflag="-mlasx"
 armv8flag=
@@ -1590,6 +1591,20 @@ EOF
     fi
 }
 
+check_jcc_erratum_flag() {
+    cat > $test.c << EOF
+int main(void) { return 0; }
+EOF
+    for flag in -mbranches-within-32B-boundaries -Wa,-mbranches-within-32B-boundaries; do
+        if try ${CC} ${CFLAGS} ${flag} $test.c; then
+            echo "Checking for ${flag} ... Yes." | tee -a configure.log
+            jccflag="${flag}"
+            return
+        fi
+        echo "Checking for ${flag} ... No." | tee -a configure.log
+    done
+}
+
 check_ppc_intrinsics() {
         cat > $test.c << EOF
 #include <altivec.h>
@@ -2118,6 +2133,8 @@ case "${ARCH}" in
                     fi
                 fi
             fi
+
+            check_jcc_erratum_flag
         fi
     ;;
 
@@ -2552,6 +2569,7 @@ echo vpclmulflag = $vpclmulflag >> configure.log
 echo avx2flag = $avx2flag >> configure.log
 echo avx2vnniflag = $avx2vnniflag >> configure.log
 echo xsaveflag = $xsaveflag >> configure.log
+echo jccflag = $jccflag >> configure.log
 echo armv8flag = $armv8flag >> configure.log
 echo pmulleor3flag = $pmulleor3flag >> configure.log
 echo neonflag = $neonflag >> configure.log
@@ -2709,6 +2727,7 @@ sed < $SRCDIR/$ARCHDIR/Makefile.in "
 /^PCLMULFLAG *=/s#=.*#=$pclmulflag#
 /^VPCLMULFLAG *=/s#=.*#=$vpclmulflag#
 /^XSAVEFLAG *=/s#=.*#=$xsaveflag#
+/^JCCFLAG *=/s#=.*#=$jccflag#
 /^ARMV8FLAG *=/s#=.*#=$armv8flag#
 /^PMULLEOR3FLAG *=/s#=.*#=$pmulleor3flag#
 /^NEONFLAG *=/s#=.*#=$neonflag#
