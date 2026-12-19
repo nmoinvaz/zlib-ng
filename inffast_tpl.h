@@ -218,6 +218,17 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 wholecopy(out + w.count, out + w.count - dist, out, w.low);
                 out += w.adv;
                 DROPBITS(w.total);
+                /* The refill put 64 input bits in hold, so after two entries the lookup at the
+                   top still has the bits it needs, even when bits counts fewer. */
+                w = wcode[hold & lmask];
+                if (LIKELY(w.total < WHOLE_SPLIT)) {
+                    dist = w.base + (unsigned)((hold >> w.before) & w.low);
+                    if (LIKELY(dist <= (unsigned)(out - beg))) {
+                        wholecopy(out + w.count, out + w.count - dist, out, w.low);
+                        out += w.adv;
+                        DROPBITS(w.total);
+                    }
+                }
                 continue;
             }
         }
