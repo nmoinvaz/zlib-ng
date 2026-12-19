@@ -141,6 +141,8 @@ struct ALIGNED_(64) inflate_state {
     uint16_t lens[320];         /* temporary storage for code lengths */
     uint16_t work[288];         /* work area for code table building */
     code codes[ENOUGH];         /* space for code tables */
+    whole_code whole[1U << MAX_LEN_ROOT_BITS]; /* lencode's root, for inflate_fast() */
+    int whole_fixed;            /* whole holds the fixed code */
 
     inflate_allocs *alloc_bufs; /* struct for handling memory allocations */
     unsigned reqbits;           /* requested log base 2 of window size */

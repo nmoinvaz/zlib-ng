@@ -49,6 +49,36 @@
       requires strm->avail_out >= 258 for each loop to avoid checking for
       output space.
  */
+#if !defined(USE_SAFE_MODE) && !defined(INFLATE_STRICT)
+#  define USE_WHOLE
+#endif
+
+#if defined(USE_WHOLE) && !defined(HAVE_WHOLECOPY)
+#define HAVE_WHOLECOPY
+/* Copy 32 bytes, loading all of them before storing any, so a source that overlaps the
+   destination still gives the bytes ahead of it. The two bytes at out2 go in between, so a
+   match's own loads don't wait on them. */
+static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, uint16_t two) {
+    chunk_t c0, c1, c2, c3;
+    Assert(sizeof(chunk_t) == 8 || sizeof(chunk_t) == 16 || sizeof(chunk_t) == 32, "chunk size");
+    loadchunk(from, &c0);
+    if (sizeof(chunk_t) < 32)
+        loadchunk(from + sizeof(chunk_t), &c1);
+    if (sizeof(chunk_t) < 16) {
+        loadchunk(from + 16, &c2);
+        loadchunk(from + 24, &c3);
+    }
+    zng_memwrite_2(out2, two);
+    storechunk(out, &c0);
+    if (sizeof(chunk_t) < 32)
+        storechunk(out + sizeof(chunk_t), &c1);
+    if (sizeof(chunk_t) < 16) {
+        storechunk(out + 16, &c2);
+        storechunk(out + 24, &c3);
+    }
+}
+#endif
+
 #ifdef USE_WIDE_COPY
 static void INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #else
@@ -119,6 +149,10 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     code const *lcode;          /* local strm->lencode */
     code const *dcode;          /* local strm->distcode */
     code here;                  /* retrieved table entry */
+#ifdef USE_WHOLE
+    whole_code const *wcode;    /* local state->whole */
+    whole_code w;               /* retrieved whole entry */
+#endif
     unsigned op;                /* code bits, operation, extra bits, or */
                                 /*  window position, window bytes to copy */
     unsigned len;               /* match length, unused bytes */
@@ -146,6 +180,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     bits = (bits_t)state->bits;
     lcode = state->lencode;
     dcode = state->distcode;
+#ifdef USE_WHOLE
+    wcode = state->whole;
+#endif
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
 
@@ -160,16 +197,31 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     do {
         /* This lookup needs bits >= MAX_LEN_ROOT_BITS, which every path here
            guarantees: each refill leaves bits >= 56, the literal-only paths
-           loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits, and
-           the distance path refills to at least MAX_BITS + MAX_DIST_EXTRA_BITS
-           + MAX_LEN_ROOT_BITS before consuming at most MAX_BITS +
-           MAX_DIST_EXTRA_BITS. */
+           loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits, the
+           whole path consumes at most MAX_LEN_ROOT_BITS + MAX_DIST_EXTRA_BITS
+           after a refill, and the distance path refills to at least MAX_BITS +
+           MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS before consuming at most
+           MAX_BITS + MAX_DIST_EXTRA_BITS. */
         here = lcode[hold & lmask];
         Z_TOUCH(here);
+#ifdef USE_WHOLE
+        w = wcode[hold & lmask];
+#endif
         /* No-op on the first iteration: the pre-loop refill already filled hold
            and the lookup above consumes nothing, so bits is still >= 56. Tops
            hold back up on every later iteration. */
         REFILL();
+#ifdef USE_WHOLE
+        if (LIKELY(w.total < WHOLE_SPLIT)) {
+            dist = w.base + (unsigned)((hold >> w.before) & w.low);
+            if (LIKELY(dist <= (unsigned)(out - beg))) {
+                wholecopy(out + w.count, out + w.count - dist, out, w.low);
+                out += w.adv;
+                DROPBITS(w.total);
+                continue;
+            }
+        }
+#endif
         old = hold;
         DROPBITS(here.bits);
         if (LIKELY(here.op == 0)) {
@@ -386,6 +438,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #undef INFLATE_FAST
 #undef DISPATCH_WIDE
 #undef USE_WIDE_COPY
+#undef USE_WHOLE
 
 /* The chunkset macros are shared by every instantiation, so they can only be
    released once the safe one, which is emitted last, has been emitted. */
