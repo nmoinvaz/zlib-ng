@@ -442,10 +442,16 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
    length extra bits and distance code fit and every distance of the code is at least the
    length, and WHOLE_SPLIT otherwise.
  */
+static inline whole_code whole_split(code here) {
+    whole_code w = {0};
+    w.here = here;
+    w.total = WHOLE_SPLIT;
+    return w;
+}
+
 void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsigned nlen,
                                   const code *lcode, unsigned lenbits, const code *dcode,
                                   unsigned distbits) {
-    const whole_code split = {0, 0, 0, WHOLE_SPLIT, 0, 0};
     uint16_t count[MAX_BITS + 1] = {0};
     uint16_t next[MAX_BITS + 1];
     unsigned size = 1U << lenbits;
@@ -464,7 +470,7 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
     }
     if (left != 0) {                    /* incomplete code: some indexes have no symbol */
         for (i = 0; i < size; i++)
-            whole[i] = split;
+            whole[i] = whole_split(lcode[i]);
     }
 
     for (sym = 0; sym < nlen; sym++) {
@@ -473,7 +479,7 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
             continue;
         unsigned rev = zng_bitreverse16(next[len]++) >> (16 - len);
         if (len > lenbits) {
-            whole[rev & (size - 1)] = split;
+            whole[rev & (size - 1)] = whole_split(lcode[rev & (size - 1)]);
             continue;
         }
         code here = lcode[rev];
@@ -499,7 +505,7 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
                 unsigned length = here.val + ((i >> len) & ((1U << extra) - 1));
                 code d = dcode[(i >> here.bits) & dmask];
                 unsigned dlen = d.op & 15;
-                whole_code w = split;
+                whole_code w = whole_split(lcode[i]);
                 if (length <= WHOLE_LONGEST && (d.op & 16) && dlen <= rest && d.val >= length) {
                     w.low = (uint16_t)((1U << (d.bits - dlen)) - 1);
                     w.base = d.val;
@@ -512,7 +518,7 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
             }
         } else {
             for (i = rev; i < size; i += step)
-                whole[i] = split;
+                whole[i] = whole_split(lcode[i]);
         }
     }
 }

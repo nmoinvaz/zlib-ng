@@ -221,10 +221,11 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
            after a refill, and the distance path refills to at least MAX_BITS +
            MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS before consuming at most
            MAX_BITS + MAX_DIST_EXTRA_BITS. */
-        here = lcode[hold & lmask];
-        Z_TOUCH(here);
 #ifdef USE_WHOLE
         w = wcode + (hold & lmask);
+#else
+        here = lcode[hold & lmask];
+        Z_TOUCH(here);
 #endif
         /* No-op on the first iteration: the pre-loop refill already filled hold
            and the lookup above consumes nothing, so bits is still >= 56. Tops
@@ -237,6 +238,8 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             whole_entry(wcode + (hold & lmask), &out, beg, &hold, &bits);
             continue;
         }
+        here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
+        Z_TOUCH(here);
 #endif
         old = hold;
         DROPBITS(here.bits);

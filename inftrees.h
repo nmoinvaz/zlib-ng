@@ -74,8 +74,13 @@ int Z_INTERNAL zng_inflate_table (codetype type, uint16_t *lens, unsigned codes,
    or a match of up to 32 bytes whose distance is at least its length. Literals copy from
    WHOLE_AWAY or WHOLE_AWAY + 1 bytes back, which the following entries overwrite. */
 typedef struct {
-    uint16_t low;       /* the literals, or the mask of the distance extra bits */
-    uint16_t base;      /* distance base, or WHOLE_AWAY for literals */
+    union {
+        struct {
+            uint16_t low;   /* the literals, or the mask of the distance extra bits */
+            uint16_t base;  /* distance base, or WHOLE_AWAY for literals */
+        };
+        code here;          /* the lencode root entry, when total is WHOLE_SPLIT */
+    };
     uint8_t before;     /* bits ahead of the distance extra bits, 63 for literals */
     uint8_t total;      /* bits the entry takes, WHOLE_SPLIT when it needs the full decode */
     uint8_t count;      /* literal bytes */
