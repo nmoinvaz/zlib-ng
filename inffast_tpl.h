@@ -201,6 +201,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     dcode = state->distcode;
 #ifdef USE_WHOLE
     wcode = state->whole;
+    Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
 #endif
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
