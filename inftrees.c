@@ -171,6 +171,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     unsigned drop;                /* code bits to drop for sub-table */
     int left;                     /* number of prefix codes available */
     unsigned used;                /* code entries in table used */
+    unsigned filled;              /* root entries built so far, a power of two */
     uint16_t rhuff;               /* Reversed huffman code */
     unsigned huff;                /* Huffman code */
     unsigned incr;                /* for incrementing code, index */
@@ -327,6 +328,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     drop = 0;                   /* current bits to drop from code for index */
     low = (unsigned)(-1);       /* trigger new sub-table when len > root */
     used = 1U << root;          /* use root table entries */
+    filled = 1;                 /* root entries are written once and repeated by doubling */
     mask = used - 1;            /* mask for comparing low */
 
     /* check available table space */
@@ -355,7 +357,14 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
         incr = 1U << (len - drop);
         fill = 1U << curr;
         min = fill;                 /* save offset to next table */
-        {
+        if (drop == 0) {
+            /* Copying the root table so far to its upper half repeats every shorter entry */
+            while (filled < incr) {
+                memcpy(next + filled, next, filled * sizeof(code));
+                filled <<= 1;
+            }
+            next[huff] = here;
+        } else {
             /* `here` is a 4-byte struct that the compiler writes one field at a time.
                Read it as a packed uint32_t so each slot is filled by a single store. */
             uint32_t here_u32 = zng_memread_4(&here);
@@ -389,9 +398,12 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
 
         /* create new sub-table if needed */
         if (len > root && (huff & mask) != low) {
-            /* if first time, transition to sub-tables */
-            if (drop == 0)
+            /* if first time, finish the root table and transition to sub-tables */
+            if (drop == 0) {
+                for (; filled < used; filled <<= 1)
+                    memcpy(next + filled, next, filled * sizeof(code));
                 drop = root;
+            }
 
             /* increment past last table */
             next += min;            /* here min is 1 << curr */
@@ -418,6 +430,11 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
             (*table)[low].bits = (unsigned char)root;
             (*table)[low].val = (uint16_t)(next - *table);
         }
+    }
+
+    if (drop == 0) {
+        for (; filled < 1U << root; filled <<= 1)
+            memcpy(next + filled, next, filled * sizeof(code));
     }
 
     /* fill in remaining table entry if code is incomplete (guaranteed to have
