@@ -959,6 +959,15 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             }
             if (state->whole_on) {
+                /* Whole entries pay off through matches: a block whose length codes cover under a
+                   sixteenth of the root, such as already compressed data, runs faster without them */
+                unsigned space = 0;
+                for (unsigned sym = 257; sym < state->nlen; sym++)
+                    if (state->lens[sym] != 0 && state->lens[sym] <= state->lenbits)
+                        space += 1U << (state->lenbits - state->lens[sym]);
+                state->whole_on = space >= (1U << state->lenbits) / 16;
+            }
+            if (state->whole_on) {
                 zng_inflate_whole(state->whole, state->lens, state->nlen, state->lencode, state->lenbits,
                                   state->distcode, state->distbits);
                 state->whole_fixed = 0;
