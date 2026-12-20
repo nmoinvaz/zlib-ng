@@ -237,6 +237,18 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 if (UNLIKELY(in >= last || out >= end))
                     goto leave;
             }
+            if (w->total > WHOLE_SPLIT) {       /* a length code: its distance takes the full decode */
+                len = w->base + (unsigned)((hold >> w->before) & w->low);
+                TRACE_LENGTH(len);
+                op = w->total - WHOLE_SPLIT;
+                hold >>= op;
+                bits -= (bits_t)op;
+                here = dcode[hold & dmask];
+                Z_TOUCH(here);
+                if (UNLIKELY(bits < MAX_BITS + MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS))
+                    REFILL();
+                goto dodist;
+            }
             here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
             Z_TOUCH(here);
         } else {

@@ -486,6 +486,7 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
     uint16_t lit_to[MAX_BITS + 2], oth_to[MAX_BITS + 2], run_to[MAX_BITS + 2], dist_to[MAX_BITS + 2];
     uint32_t lit[256];                  /* reversed code | symbol << 16, by code length */
     uint16_t oth[32];                   /* reversed codes of the other symbols, by code length */
+    uint64_t oth_entry[32];             /* their entries */
     whole_run runs[WHOLE_LONGEST], found[WHOLE_LONGEST];
     whole_dist dists[30];
     const uint16_t *dlens = lens + nlen;
@@ -527,9 +528,15 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
             lit[lit_to[len]++] = rev | sym << 16;
             continue;
         }
-        oth[oth_to[len]++] = (uint16_t)rev;
-        if (sym > 256 && sym < 286 && lbase[sym - 257] <= WHOLE_LONGEST) {
-            unsigned extra = lext[sym - 257] & 15, bits = len + extra, base = lbase[sym - 257];
+        oth[oth_to[len]] = (uint16_t)rev;
+        if (sym < 257 || sym > 285) {
+            oth_entry[oth_to[len]++] = whole_split(&lcode[rev & lmask]);
+            continue;
+        }
+        unsigned extra = lext[sym - 257] & 15, bits = len + extra, base = lbase[sym - 257];
+        oth_entry[oth_to[len]++] = (uint64_t)((1U << extra) - 1) << WHOLE_LOW | (uint64_t)base << WHOLE_BASE |
+                                   (uint64_t)len << WHOLE_BEFORE | (uint64_t)(WHOLE_SPLIT + bits) << WHOLE_TOTAL;
+        if (base <= WHOLE_LONGEST) {
             for (unsigned lk = 0; lk < 1U << extra && base + lk <= WHOLE_LONGEST && bits < WHOLE_BITS; lk++) {
                 found[nrun].at = (uint16_t)(rev | lk << len);
                 found[nrun].bits = (uint8_t)bits;
@@ -599,7 +606,7 @@ void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsig
             }
         }
         for (i = oth_at[len]; i < oth_at[len + 1]; i++)
-            zng_memwrite_8(&whole[oth[i]], whole_split(&lcode[oth[i] & lmask]));
+            zng_memwrite_8(&whole[oth[i]], oth_entry[i]);
         for (unsigned bits = 1; bits < len; bits++) {
             unsigned dl = len - bits;
             for (i = run_at[bits]; i < run_at[bits + 1]; i++)
