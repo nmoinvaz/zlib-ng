@@ -11,6 +11,12 @@
 #ifndef INFLATE_H_
 #define INFLATE_H_
 
+/* A fixed or dynamic block uses whole entries only when at least this many bytes came out since the
+   previous one began, since the build costs more than short blocks save */
+#ifndef WHOLE_MIN_BLOCK
+#  define WHOLE_MIN_BLOCK 16384
+#endif
+
 #ifdef S390_DFLTCC_INFLATE
 #  include "arch/s390/dfltcc_common.h"
 #  define HAVE_ARCH_INFLATE_STATE
@@ -143,6 +149,8 @@ struct ALIGNED_(64) inflate_state {
     code codes[ENOUGH];         /* space for code tables */
     whole_code whole[1U << MAX_LEN_ROOT_BITS]; /* lencode's root, for inflate_fast() */
     int whole_fixed;            /* whole holds the fixed code */
+    int whole_on;               /* whole holds this block's code */
+    unsigned long block_start;  /* output count where the last fixed or dynamic block began */
 
     inflate_allocs *alloc_bufs; /* struct for handling memory allocations */
     unsigned reqbits;           /* requested log base 2 of window size */

@@ -81,6 +81,8 @@ int32_t Z_EXPORT PREFIX(inflateResetKeep)(PREFIX3(stream) *strm) {
     state->bits = 0;
     state->lencode = state->distcode = state->next = state->codes;
     state->whole_fixed = 0;
+    state->whole_on = 0;
+    state->block_start = 0;
     state->back = -1;
 #ifdef INFLATE_STRICT
     state->dmax = 32768U;
@@ -755,6 +757,11 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             }
             NEEDBITS(3);
+            if (BITS(3) >> 1) {                 /* fixed or dynamic: stored blocks don't count */
+                unsigned long pos = state->total + (out - left);
+                state->whole_on = pos - state->block_start >= WHOLE_MIN_BLOCK;
+                state->block_start = pos;
+            }
             state->last = BITS(1);
             DROPBITS(1);
             switch (BITS(2)) {
@@ -764,7 +771,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 break;
             case 1:                             /* fixed block */
                 PREFIX(fixedtables)(state);
-                if (!state->whole_fixed)
+                if (state->whole_on && !state->whole_fixed)
                     fixedwhole(state);
                 Tracev((stderr, "inflate:     fixed codes block%s\n", state->last ? " (last)" : ""));
                 state->mode = LEN_;             /* decode codes */
@@ -951,9 +958,11 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 SET_BAD("invalid distances set");
                 break;
             }
-            zng_inflate_whole(state->whole, state->lens, state->nlen, state->lencode, state->lenbits,
-                              state->distcode, state->distbits);
-            state->whole_fixed = 0;
+            if (state->whole_on) {
+                zng_inflate_whole(state->whole, state->lens, state->nlen, state->lencode, state->lenbits,
+                                  state->distcode, state->distbits);
+                state->whole_fixed = 0;
+            }
             Tracev((stderr, "inflate:       codes ok\n"));
             state->mode = LEN_;
             if (flush == Z_TREES)

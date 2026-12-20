@@ -200,7 +200,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     lcode = state->lencode;
     dcode = state->distcode;
 #ifdef USE_WHOLE
-    wcode = state->whole;
+    wcode = state->whole_on ? state->whole : NULL;
     Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
 #endif
     lmask = (1U << state->lenbits) - 1;
@@ -223,24 +223,29 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
            MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS before consuming at most
            MAX_BITS + MAX_DIST_EXTRA_BITS. */
 #ifdef USE_WHOLE
-        w = wcode + (hold & lmask);
+        if (wcode != NULL) {
+            w = wcode + (hold & lmask);
+            REFILL();
+            if (LIKELY(whole_entry(w, &out, beg, &hold, &bits))) {
+                /* The refill put 64 input bits in hold, so after two entries the lookup at the
+                   top still has the bits it needs, even when bits counts fewer. */
+                whole_entry(wcode + (hold & lmask), &out, beg, &hold, &bits);
+                continue;
+            }
+            here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
+            Z_TOUCH(here);
+        } else {
+            here = lcode[hold & lmask];
+            Z_TOUCH(here);
+            REFILL();
+        }
 #else
         here = lcode[hold & lmask];
         Z_TOUCH(here);
-#endif
         /* No-op on the first iteration: the pre-loop refill already filled hold
            and the lookup above consumes nothing, so bits is still >= 56. Tops
            hold back up on every later iteration. */
         REFILL();
-#ifdef USE_WHOLE
-        if (LIKELY(whole_entry(w, &out, beg, &hold, &bits))) {
-            /* The refill put 64 input bits in hold, so after two entries the lookup at the
-               top still has the bits it needs, even when bits counts fewer. */
-            whole_entry(wcode + (hold & lmask), &out, beg, &hold, &bits);
-            continue;
-        }
-        here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
-        Z_TOUCH(here);
 #endif
         old = hold;
         DROPBITS(here.bits);
