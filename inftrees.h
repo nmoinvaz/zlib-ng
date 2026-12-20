@@ -97,7 +97,14 @@ typedef struct {
 #  define WHOLE_BITS 12     /* index bits of whole[], more than lencode's root to fit more matches */
 #endif
 
-void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
+/* The entries, and a copy of each entry's total, which the decode loop waits on: the copies take an
+   eighth of the space, so their loads stay in the L1 cache. */
+typedef struct {
+    whole_code entry[1U << WHOLE_BITS];
+    uint8_t total[1U << WHOLE_BITS];
+} whole_table;
+
+void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
                                   const code *lcode, unsigned lenbits);
 
 #endif /* INFTREES_H_ */

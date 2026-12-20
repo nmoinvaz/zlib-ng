@@ -80,10 +80,10 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
 
 /* Write one whole entry and drop its bits, or return 0 and change nothing when the entry needs the
    full decode or reaches back past this call's output. */
-static Z_FORCEINLINE int whole_entry(const whole_code *w, unsigned char **out, const unsigned char *beg,
-                                     uint64_t *hold, bits_t *bits) {
+static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned char **out,
+                                     const unsigned char *beg, uint64_t *hold, bits_t *bits) {
     /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
-    size_t total = w->total, count = w->count, adv = w->adv, low = w->low;
+    size_t count = w->count, adv = w->adv, low = w->low;
     if (LIKELY(total < WHOLE_SPLIT)) {
         /* Doesn't wrap, since inflate_fast() takes whole entries only when beg is above any distance */
         uintptr_t from = (uintptr_t)*out - w->base - (size_t)((*hold >> w->before) & low);
@@ -170,7 +170,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     code const *dcode;          /* local strm->distcode */
     code here;                  /* retrieved table entry */
 #ifdef USE_WHOLE
-    whole_code const *wcode;    /* local state->whole */
+    whole_table const *wcode;   /* local &state->whole */
     const whole_code *w;        /* retrieved whole entry */
 #endif
     unsigned op;                /* code bits, operation, extra bits, or */
@@ -201,7 +201,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     lcode = state->lencode;
     dcode = state->distcode;
 #ifdef USE_WHOLE
-    wcode = state->whole_on && (uintptr_t)beg > WHOLE_FARTHEST ? state->whole : NULL;
+    wcode = state->whole_on && (uintptr_t)beg > WHOLE_FARTHEST ? &state->whole : NULL;
     Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
 #endif
     lmask = (1U << state->lenbits) - 1;
@@ -226,12 +226,14 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #ifdef USE_WHOLE
         if (wcode != NULL) {
             for (;;) {
-                w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
+                size_t at = hold & ((1U << WHOLE_BITS) - 1);
                 REFILL();
-                if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits)))
+                w = &wcode->entry[at];
+                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits)))
                     break;
-                w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
-                if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits))) {
+                at = hold & ((1U << WHOLE_BITS) - 1);
+                w = &wcode->entry[at];
+                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits))) {
                     REFILL();       /* the full decode then always starts from a refill */
                     break;
                 }
