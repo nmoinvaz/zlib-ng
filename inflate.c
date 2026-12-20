@@ -317,7 +317,7 @@ void Z_INTERNAL PREFIX(fixedtables)(struct inflate_state *state) {
 }
 
 static void fixedwhole(struct inflate_state *state) {
-    uint16_t lens[288];
+    uint16_t lens[320];
     unsigned sym = 0;
 
     while (sym < 144)
@@ -328,8 +328,9 @@ static void fixedwhole(struct inflate_state *state) {
         lens[sym++] = 7;
     while (sym < 288)
         lens[sym++] = 8;
-    zng_inflate_whole(state->whole, lens, 288, state->lencode, state->lenbits, state->distcode,
-                      state->distbits);
+    while (sym < 320)
+        lens[sym++] = 5;
+    zng_inflate_whole(state->whole, lens, 288, 32, state->lencode, state->lenbits, state->distbits);
     state->whole_fixed = 1;
 }
 
@@ -968,8 +969,8 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 state->whole_on = space >= (1U << state->lenbits) / 16;
             }
             if (state->whole_on) {
-                zng_inflate_whole(state->whole, state->lens, state->nlen, state->lencode, state->lenbits,
-                                  state->distcode, state->distbits);
+                zng_inflate_whole(state->whole, state->lens, state->nlen, state->ndist, state->lencode,
+                                  state->lenbits, state->distbits);
                 state->whole_fixed = 0;
             }
             Tracev((stderr, "inflate:       codes ok\n"));

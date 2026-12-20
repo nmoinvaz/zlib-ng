@@ -91,8 +91,7 @@ typedef struct {
 #define WHOLE_SPLIT 128
 #define WHOLE_LONGEST 32
 
-void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsigned nlen,
-                                  const code *lcode, unsigned lenbits, const code *dcode,
-                                  unsigned distbits);
+void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
+                                  const code *lcode, unsigned lenbits, unsigned distbits);
 
 #endif /* INFTREES_H_ */
