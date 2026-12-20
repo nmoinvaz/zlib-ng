@@ -228,9 +228,12 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             REFILL();
             if (LIKELY(whole_entry(w, &out, beg, &hold, &bits))) {
                 /* The refill put 64 input bits in hold, so after two entries the lookup at the
-                   top still has the bits it needs, even when bits counts fewer. */
-                whole_entry(wcode + (hold & lmask), &out, beg, &hold, &bits);
-                continue;
+                   top still has the bits it needs, even when bits counts fewer. A split on the
+                   second entry still has the bits for the root entry, and the distance path
+                   refills. */
+                w = wcode + (hold & lmask);
+                if (LIKELY(whole_entry(w, &out, beg, &hold, &bits)))
+                    continue;
             }
             here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
             Z_TOUCH(here);
