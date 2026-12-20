@@ -215,23 +215,21 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     /* decode literals and length/distances until end-of-block or not enough
        input data or output space */
     do {
-        /* This lookup needs bits >= MAX_LEN_ROOT_BITS, which every path here
-           guarantees: each refill leaves bits >= 56, the literal-only paths
-           loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits, the
-           whole path consumes at most MAX_LEN_ROOT_BITS + MAX_DIST_EXTRA_BITS
-           after a refill, and the distance path refills to at least MAX_BITS +
-           MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS before consuming at most
-           MAX_BITS + MAX_DIST_EXTRA_BITS. */
+        /* The lookups here need the next WHOLE_BITS input bits in hold, or MAX_LEN_ROOT_BITS
+           without whole entries. A refill puts 64 input bits in hold and leaves bits from 56 to
+           63, so hold always has more input bits than bits counts. From a refill, the
+           literal-only paths loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits,
+           two whole entries consume at most 2*(WHOLE_BITS + MAX_DIST_EXTRA_BITS), and the full
+           decode after one whole entry starts with at least 56 - (WHOLE_BITS +
+           MAX_DIST_EXTRA_BITS) bits. The distance path refills to at least MAX_BITS +
+           MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS before consuming at most MAX_BITS +
+           MAX_DIST_EXTRA_BITS. */
 #ifdef USE_WHOLE
         if (wcode != NULL) {
-            w = wcode + (hold & lmask);
+            w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
             REFILL();
             if (LIKELY(whole_entry(w, &out, beg, &hold, &bits))) {
-                /* The refill put 64 input bits in hold, so after two entries the lookup at the
-                   top still has the bits it needs, even when bits counts fewer. A split on the
-                   second entry still has the bits for the root entry, and the distance path
-                   refills. */
-                w = wcode + (hold & lmask);
+                w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
                 if (LIKELY(whole_entry(w, &out, beg, &hold, &bits)))
                     continue;
             }

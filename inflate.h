@@ -151,7 +151,7 @@ struct ALIGNED_(64) inflate_state {
     uint16_t lens[320];         /* temporary storage for code lengths */
     uint16_t work[288];         /* work area for code table building */
     code codes[ENOUGH];         /* space for code tables */
-    whole_code whole[1U << MAX_LEN_ROOT_BITS]; /* lencode's root, for inflate_fast() */
+    whole_code whole[1U << WHOLE_BITS];        /* whole entries, for inflate_fast() */
     int whole_fixed;            /* whole holds the fixed code */
     int whole_on;               /* whole holds this block's code */
     unsigned long block_start;  /* output count where the last fixed or dynamic block began */

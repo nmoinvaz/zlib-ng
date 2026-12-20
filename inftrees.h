@@ -90,8 +90,9 @@ typedef struct {
 #define WHOLE_AWAY 128
 #define WHOLE_SPLIT 128
 #define WHOLE_LONGEST 32
+#define WHOLE_BITS 12       /* index bits of whole[], more than lencode's root to fit more matches */
 
 void Z_INTERNAL zng_inflate_whole(whole_code *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
-                                  const code *lcode, unsigned lenbits, unsigned distbits);
+                                  const code *lcode, unsigned lenbits);
 
 #endif /* INFTREES_H_ */
