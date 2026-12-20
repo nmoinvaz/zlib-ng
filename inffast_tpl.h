@@ -83,11 +83,12 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
 static Z_FORCEINLINE int whole_entry(const whole_code *w, unsigned char **out, const unsigned char *beg,
                                      uint64_t *hold, bits_t *bits) {
     /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
-    unsigned total = w->total, count = w->count, adv = w->adv, low = w->low;
+    size_t total = w->total, count = w->count, adv = w->adv, low = w->low;
     if (LIKELY(total < WHOLE_SPLIT)) {
-        unsigned dist = w->base + (unsigned)((*hold >> w->before) & low);
-        if (LIKELY(dist <= (unsigned)(*out - beg))) {
-            wholecopy(*out + count, *out + count - dist, *out, (uint16_t)low);
+        /* Doesn't wrap, since inflate_fast() takes whole entries only when beg is above any distance */
+        uintptr_t from = (uintptr_t)*out - w->base - (size_t)((*hold >> w->before) & low);
+        if (LIKELY(from >= (uintptr_t)beg)) {
+            wholecopy(*out + count, (const uint8_t *)from + count, *out, (uint16_t)low);
             *out += adv;
             *hold >>= total;
             *bits -= (bits_t)total;
@@ -200,7 +201,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     lcode = state->lencode;
     dcode = state->distcode;
 #ifdef USE_WHOLE
-    wcode = state->whole_on ? state->whole : NULL;
+    wcode = state->whole_on && (uintptr_t)beg > WHOLE_FARTHEST ? state->whole : NULL;
     Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
 #endif
     lmask = (1U << state->lenbits) - 1;

@@ -92,6 +92,7 @@ typedef struct {
 #define WHOLE_AWAY 128
 #define WHOLE_SPLIT 128
 #define WHOLE_LONGEST 32
+#define WHOLE_FARTHEST 32768    /* longest distance of a whole entry */
 #ifndef WHOLE_BITS
 #  define WHOLE_BITS 12     /* index bits of whole[], more than lencode's root to fit more matches */
 #endif
