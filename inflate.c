@@ -82,7 +82,7 @@ int32_t Z_EXPORT PREFIX(inflateResetKeep)(PREFIX3(stream) *strm) {
     state->lencode = state->distcode = state->next = state->codes;
     state->whole_fixed = 0;
     state->whole_on = 0;
-    state->block_start = 0;
+    state->block_start = (unsigned long)-1;
     state->back = -1;
 #ifdef INFLATE_STRICT
     state->dmax = 32768U;
@@ -759,11 +759,11 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             }
             NEEDBITS(3);
             if (BITS(3) >> 1) {                 /* fixed or dynamic: stored blocks don't count */
-                unsigned long pos = state->total + (out - left);
-                if (pos == 0)                   /* no block came before: judge by the input at hand */
+                unsigned long pos = strm->total_in + (in - have);
+                if (state->block_start != (unsigned long)-1)
+                    state->whole_on = pos - state->block_start >= WHOLE_MIN_INPUT;
+                else                            /* first block: judge by the input at hand */
                     state->whole_on = have >= WHOLE_MIN_INPUT;
-                else
-                    state->whole_on = pos - state->block_start >= WHOLE_MIN_BLOCK;
                 state->block_start = pos;
             }
             state->last = BITS(1);
