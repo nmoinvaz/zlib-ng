@@ -11,14 +11,11 @@
 #ifndef INFLATE_H_
 #define INFLATE_H_
 
-/* A fixed or dynamic block uses whole entries only when at least WHOLE_MIN_BLOCK bytes came out since
-   the previous one began, or for the first block, when WHOLE_MIN_INPUT bytes of input are at hand,
-   since the build costs more than short blocks save */
+/* A fixed or dynamic block uses whole entries only when the previous one took at least WHOLE_MIN_INPUT
+   bytes of input, or for the first block, when that much input is at hand, since the build costs more
+   than blocks with few codes save */
 #ifndef WHOLE_MIN_INPUT
-#  define WHOLE_MIN_INPUT 4096
-#endif
-#ifndef WHOLE_MIN_BLOCK
-#  define WHOLE_MIN_BLOCK 16384
+#  define WHOLE_MIN_INPUT 2048
 #endif
 
 #ifdef S390_DFLTCC_INFLATE
@@ -154,7 +151,7 @@ struct ALIGNED_(64) inflate_state {
     whole_table whole;          /* whole entries, for inflate_fast() */
     int whole_fixed;            /* whole holds the fixed code */
     int whole_on;               /* whole holds this block's code */
-    unsigned long block_start;  /* output count where the last fixed or dynamic block began */
+    unsigned long block_start;  /* input count where the last fixed or dynamic block began, or -1 */
 
     inflate_allocs *alloc_bufs; /* struct for handling memory allocations */
     unsigned reqbits;           /* requested log base 2 of window size */
