@@ -15,7 +15,7 @@
    the previous one began, or for the first block, when WHOLE_MIN_INPUT bytes of input are at hand,
    since the build costs more than short blocks save */
 #ifndef WHOLE_MIN_INPUT
-#  define WHOLE_MIN_INPUT 8192
+#  define WHOLE_MIN_INPUT 4096
 #endif
 #ifndef WHOLE_MIN_BLOCK
 #  define WHOLE_MIN_BLOCK 16384
