@@ -226,12 +226,16 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
            MAX_DIST_EXTRA_BITS. */
 #ifdef USE_WHOLE
         if (wcode != NULL) {
-            w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
-            REFILL();
-            if (LIKELY(whole_entry(w, &out, beg, &hold, &bits))) {
+            for (;;) {
                 w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
-                if (LIKELY(whole_entry(w, &out, beg, &hold, &bits)))
-                    continue;
+                REFILL();
+                if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits)))
+                    break;
+                w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
+                if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits)))
+                    break;
+                if (UNLIKELY(in >= last || out >= end))
+                    goto leave;
             }
             here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
             Z_TOUCH(here);
@@ -426,6 +430,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             break;
         }
     } while (in < last && out < end);
+#ifdef USE_WHOLE
+leave:
+#endif
 
     /* return unused bytes, but no more than this call loaded from next_in */
     len = MIN((unsigned)(bits >> 3), (unsigned)(in - strm->next_in));
