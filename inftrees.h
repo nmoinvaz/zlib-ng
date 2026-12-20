@@ -72,7 +72,9 @@ int Z_INTERNAL zng_inflate_table (codetype type, uint16_t *lens, unsigned codes,
 
 /* An entry that inflate_fast() writes without a branch on what it holds: one or two literals,
    or a match of up to 32 bytes whose distance is at least its length. Literals copy from
-   WHOLE_AWAY or WHOLE_AWAY + 1 bytes back, which the following entries overwrite. */
+   WHOLE_AWAY or WHOLE_AWAY + 1 bytes back, which the following entries overwrite. A length
+   code whose matches don't all fit has total WHOLE_SPLIT + its code and extra bits, and the
+   fields of the length instead of the distance. */
 typedef struct {
     union {
         struct {
@@ -82,7 +84,7 @@ typedef struct {
         code here;          /* the lencode root entry, when total is WHOLE_SPLIT */
     };
     uint8_t before;     /* bits ahead of the distance extra bits, 63 for literals */
-    uint8_t total;      /* bits the entry takes, WHOLE_SPLIT when it needs the full decode */
+    uint8_t total;      /* bits the entry takes, WHOLE_SPLIT or more when it needs the full decode */
     uint8_t count;      /* literal bytes */
     uint8_t adv;        /* output bytes */
 } whole_code;
