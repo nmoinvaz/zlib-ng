@@ -219,11 +219,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
            without whole entries. A refill puts 64 input bits in hold and leaves bits from 56 to
            63, so hold always has more input bits than bits counts. From a refill, the
            literal-only paths loop after consuming at most 2*MAX_LEN_ROOT_BITS + MAX_BITS bits,
-           two whole entries consume at most 2*(WHOLE_BITS + MAX_DIST_EXTRA_BITS), and the full
-           decode after one whole entry starts with at least 56 - (WHOLE_BITS +
-           MAX_DIST_EXTRA_BITS) bits. The distance path refills to at least MAX_BITS +
-           MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS before consuming at most MAX_BITS +
-           MAX_DIST_EXTRA_BITS. */
+           and two whole entries consume at most 2*(WHOLE_BITS + MAX_DIST_EXTRA_BITS). The
+           distance path refills to at least MAX_BITS + MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS
+           before consuming at most MAX_BITS + MAX_DIST_EXTRA_BITS. */
 #ifdef USE_WHOLE
         if (wcode != NULL) {
             for (;;) {
@@ -232,8 +230,10 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits)))
                     break;
                 w = wcode + (hold & ((1U << WHOLE_BITS) - 1));
-                if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits)))
+                if (UNLIKELY(!whole_entry(w, &out, beg, &hold, &bits))) {
+                    REFILL();       /* the full decode then always starts from a refill */
                     break;
+                }
                 if (UNLIKELY(in >= last || out >= end))
                     goto leave;
             }
