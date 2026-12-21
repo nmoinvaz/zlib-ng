@@ -91,14 +91,15 @@ typedef struct {
 
 #define WHOLE_AWAY 128
 #define WHOLE_SPLIT 128
+#define WHOLE_SPLIT_FLAG 64     /* a split's value in totals[], which no other entry's bits reach */
 #define WHOLE_LONGEST 32
 #define WHOLE_FARTHEST 32768    /* longest distance of a whole entry */
 #ifndef WHOLE_BITS
 #  define WHOLE_BITS 12     /* index bits of whole[], more than lencode's root to fit more matches */
 #endif
 
-/* The entries, and a copy of each entry's total, which the decode loop waits on: the copies take an
-   eighth of the space, so their loads stay in the L1 cache. */
+/* The entries, and a copy of each entry's total or WHOLE_SPLIT_FLAG, which the decode loop waits on:
+   the copies take an eighth of the space, so their loads stay in the L1 cache. */
 typedef struct {
     whole_code entry[1U << WHOLE_BITS];
     uint8_t total[1U << WHOLE_BITS];

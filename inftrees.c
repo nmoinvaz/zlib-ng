@@ -499,7 +499,7 @@ typedef struct {
 static inline void whole_put(whole_code *Z_RESTRICT entries, uint8_t *Z_RESTRICT totals, unsigned at, uint64_t entry,
                              unsigned total) {
     zng_memwrite_8(&entries[at], entry);
-    totals[at] = (uint8_t)total;
+    totals[at] = (uint8_t)(total >= WHOLE_SPLIT ? WHOLE_SPLIT_FLAG : total);
 }
 
 void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
