@@ -236,25 +236,30 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #define WHOLE_LOOP(checked) \
             WHOLE_INDEX_SETUP(); \
             for (;;) { \
-                size_t at = WHOLE_INDEX(hold); \
-                REFILL(); \
-                w = &wcode->entry[at]; \
-                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) \
-                    break; \
-                at = WHOLE_INDEX(hold); \
-                w = &wcode->entry[at]; \
-                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) { \
-                    REFILL();       /* the full decode then always starts from a refill */ \
-                    break; \
-                } \
+                /* a pass reads at most 7 input bytes and writes at most 2 * WHOLE_LONGEST */ \
+                size_t passes = 1 + MIN((size_t)(last - in - 1) / 8, (size_t)(end - out - 1) / (2 * WHOLE_LONGEST)); \
+                do { \
+                    size_t at = WHOLE_INDEX(hold); \
+                    REFILL(); \
+                    w = &wcode->entry[at]; \
+                    if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) \
+                        goto whole_done_##checked; \
+                    at = WHOLE_INDEX(hold); \
+                    w = &wcode->entry[at]; \
+                    if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) { \
+                        REFILL();       /* the full decode then always starts from a refill */ \
+                        goto whole_done_##checked; \
+                    } \
+                } while (--passes); \
                 if (UNLIKELY(in >= last || out >= end)) \
                     goto leave; \
-            }
+            } \
+            whole_done_##checked:
             /* No whole entry reaches back further than WHOLE_FARTHEST */
             if ((size_t)(out - beg) >= WHOLE_FARTHEST) {
-                WHOLE_LOOP(0)
+                WHOLE_LOOP(0);
             } else {
-                WHOLE_LOOP(1)
+                WHOLE_LOOP(1);
             }
 #undef WHOLE_LOOP
             if (w->total > WHOLE_SPLIT) {       /* a length code: its distance takes the full decode */
