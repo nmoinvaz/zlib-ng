@@ -78,7 +78,7 @@ int Z_INTERNAL zng_inflate_table (codetype type, uint16_t *lens, unsigned codes,
 typedef struct {
     union {
         struct {
-            uint16_t low;   /* the literals, or the mask of the distance extra bits */
+            uint16_t low;   /* the literals, or the inverted mask of the distance extra bits */
             uint16_t base;  /* added to out for the copy source: minus the distance base, or count minus
                                WHOLE_AWAY for literals; the length base of a split */
         };

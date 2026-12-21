@@ -56,9 +56,9 @@
 #if defined(USE_WHOLE) && !defined(HAVE_WHOLECOPY)
 #define HAVE_WHOLECOPY
 /* Copy 32 bytes, loading all of them before storing any, so a source that overlaps the
-   destination still gives the bytes ahead of it. The two bytes at out2 go in between, so a
-   match's own loads don't wait on them. */
-static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, uint16_t two) {
+   destination still gives the bytes ahead of it. The literals at out2 go in between, so a match's
+   own loads don't wait on them; the copy overwrites what the 8-byte write puts past them. */
+static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, uint64_t lits) {
     chunk_t c0, c1, c2, c3;
     Assert(sizeof(chunk_t) == 8 || sizeof(chunk_t) == 16 || sizeof(chunk_t) == 32, "chunk size");
     loadchunk(from, &c0);
@@ -68,7 +68,10 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
         loadchunk(from + 16, &c2);
         loadchunk(from + 24, &c3);
     }
-    zng_memwrite_2(out2, two);
+#if BYTE_ORDER == BIG_ENDIAN
+    lits <<= 48;        /* the literals are the low two bytes, which go first */
+#endif
+    zng_memwrite_8(out2, lits);
     storechunk(out, &c0);
     if (sizeof(chunk_t) < 32)
         storechunk(out + sizeof(chunk_t), &c1);
@@ -83,12 +86,13 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
 static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned char **out,
                                      const unsigned char *beg, uint64_t *hold, bits_t *bits, int checked) {
     /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
-    size_t count = w->count, adv = w->adv, low = w->low;
+    size_t count = w->count, adv = w->adv;
+    intptr_t low = (int16_t)w->low;    /* sign-extended, so ~low is the mask */
     if (LIKELY((total & WHOLE_SPLIT_FLAG) == 0)) {
         /* Doesn't wrap, since inflate_fast() takes whole entries only when beg is above any distance */
-        uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - (size_t)((*hold >> w->before) & low);
+        uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - (size_t)((*hold >> w->before) & ~(size_t)low);
         if (LIKELY(!checked || from >= (uintptr_t)beg)) {
-            wholecopy(*out + count, (const uint8_t *)from, *out, (uint16_t)low);
+            wholecopy(*out + count, (const uint8_t *)from, *out, (uint64_t)low);
             *out += adv;
             *hold >>= total;
             *bits -= (bits_t)total;
