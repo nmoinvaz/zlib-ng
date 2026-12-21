@@ -273,7 +273,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                         REFILL();       /* the full decode then always starts from a refill */ \
                         goto whole_done_##checked; \
                     } \
-                } while (--passes); \
+                } while ((ptrdiff_t)--passes > 0);      /* 0 when the first refill used up the input: one pass */ \
                 if (UNLIKELY(in >= last || out >= end)) \
                     goto leave; \
             } \
