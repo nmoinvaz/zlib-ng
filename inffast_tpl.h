@@ -10,6 +10,20 @@
 #include "inflate_p.h"
 #include "functable.h"
 
+#ifndef HERE_BITS
+/* The fields of a code read as a uint32_t */
+#  if BYTE_ORDER == LITTLE_ENDIAN
+#    define HERE_BITS(h) ((h) & 0xff)
+#    define HERE_OP(h)   (((h) >> 8) & 0xff)
+#    define HERE_VAL(h)  ((h) >> 16)
+#  else
+#    define HERE_BITS(h) ((h) >> 24)
+#    define HERE_OP(h)   (((h) >> 16) & 0xff)
+#    define HERE_VAL(h)  ((h) & 0xffff)
+#  endif
+#  define HERE_EXTRA(old, h, op) (((old) & (((uint64_t)1 << HERE_BITS(h)) - 1)) >> ((op) & MAX_BITS))
+#endif
+
 /*
    Decode literal, length, and distance codes and write out the resulting
    literal and match bytes until either not enough input or output is
@@ -172,7 +186,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     unsigned dmask;             /* mask for first level of distance codes */
     code const *lcode;          /* local strm->lencode */
     code const *dcode;          /* local strm->distcode */
-    code here;                  /* retrieved table entry */
+    uint32_t here;              /* retrieved table entry, read as the four bytes of a code */
 #ifdef USE_WHOLE
     whole_table const *wcode;   /* local &state->whole */
     uintptr_t in_cap, out_cap;  /* the bounds of a pass count, rounded up to whole passes */
@@ -277,21 +291,21 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 op = w->total - WHOLE_SPLIT;
                 hold >>= op;
                 bits -= (bits_t)op;
-                here = dcode[hold & dmask];
+                here = zng_memread_4(&dcode[hold & dmask]);
                 Z_TOUCH(here);
                 if (UNLIKELY(bits < MAX_BITS + MAX_DIST_EXTRA_BITS + MAX_LEN_ROOT_BITS))
                     REFILL();
                 goto dodist;
             }
-            here = w->total == WHOLE_SPLIT ? w->here : lcode[hold & lmask];
+            here = zng_memread_4(w->total == WHOLE_SPLIT ? &w->here : &lcode[hold & lmask]);
             Z_TOUCH(here);
         } else {
-            here = lcode[hold & lmask];
+            here = zng_memread_4(&lcode[hold & lmask]);
             Z_TOUCH(here);
             REFILL();
         }
 #else
-        here = lcode[hold & lmask];
+        here = zng_memread_4(&lcode[hold & lmask]);
         Z_TOUCH(here);
         /* No-op on the first iteration: the pre-loop refill already filled hold
            and the lookup above consumes nothing, so bits is still >= 56. Tops
@@ -299,34 +313,34 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
         REFILL();
 #endif
         old = hold;
-        DROPBITS(here.bits);
-        if (LIKELY(here.op == 0)) {
-            TRACE_LITERAL(here.val);
-            *out++ = (unsigned char)(here.val);
-            here = lcode[hold & lmask];
+        DROPBITS(HERE_BITS(here));
+        if (LIKELY(HERE_OP(here) == 0)) {
+            TRACE_LITERAL(HERE_VAL(here));
+            *out++ = (unsigned char)(HERE_VAL(here));
+            here = zng_memread_4(&lcode[hold & lmask]);
             Z_TOUCH(here);
             old = hold;
-            DROPBITS(here.bits);
-            if (LIKELY(here.op == 0)) {
-                TRACE_LITERAL(here.val);
-                *out++ = (unsigned char)(here.val);
-                here = lcode[hold & lmask];
+            DROPBITS(HERE_BITS(here));
+            if (LIKELY(HERE_OP(here) == 0)) {
+                TRACE_LITERAL(HERE_VAL(here));
+                *out++ = (unsigned char)(HERE_VAL(here));
+                here = zng_memread_4(&lcode[hold & lmask]);
                 Z_TOUCH(here);
             dolen:
                 old = hold;
-                DROPBITS(here.bits);
-                if (LIKELY(here.op == 0)) {
-                    TRACE_LITERAL(here.val);
-                    *out++ = (unsigned char)(here.val);
+                DROPBITS(HERE_BITS(here));
+                if (LIKELY(HERE_OP(here) == 0)) {
+                    TRACE_LITERAL(HERE_VAL(here));
+                    *out++ = (unsigned char)(HERE_VAL(here));
                     continue;
                 }
             }
         }
-        op = here.op;
+        op = HERE_OP(here);
         if (LIKELY(op & 16)) {                  /* length base */
-            len = here.val + EXTRA_BITS(old, here, op);
+            len = HERE_VAL(here) + HERE_EXTRA(old, here, op);
             TRACE_LENGTH(len);
-            here = dcode[hold & dmask];
+            here = zng_memread_4(&dcode[hold & dmask]);
             Z_TOUCH(here);
             /* Reserve bits for the distance code and its extra bits, plus the
                next iteration's length table lookup, which happens before the
@@ -336,10 +350,10 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             }
           dodist:
             old = hold;
-            DROPBITS(here.bits);
-            op = here.op;
+            DROPBITS(HERE_BITS(here));
+            op = HERE_OP(here);
             if (LIKELY(op & 16)) {              /* distance base */
-                dist = here.val + EXTRA_BITS(old, here, op);
+                dist = HERE_VAL(here) + HERE_EXTRA(old, here, op);
 #ifdef INFLATE_STRICT
                 if (UNLIKELY(dist > state->dmax)) {
                     SET_BAD("invalid distance too far back");
@@ -456,7 +470,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #endif
                 }
             } else if (UNLIKELY((op & 64) == 0)) {          /* 2nd level distance code */
-                here = dcode[here.val + BITS(op)];
+                here = zng_memread_4(&dcode[HERE_VAL(here) + BITS(op)]);
                 Z_TOUCH(here);
                 goto dodist;
             } else {
@@ -464,7 +478,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 break;
             }
         } else if (UNLIKELY((op & 64) == 0)) {              /* 2nd level length code */
-            here = lcode[here.val + BITS(op)];
+            here = zng_memread_4(&lcode[HERE_VAL(here) + BITS(op)]);
             Z_TOUCH(here);
             goto dolen;
         } else if (UNLIKELY(op & 32)) {                     /* end-of-block */
