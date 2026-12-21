@@ -765,7 +765,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             if (BITS(3) >> 1) {                 /* fixed or dynamic: stored blocks don't count */
                 unsigned long pos = strm->total_in + (in - have);
                 if (state->block_start != (unsigned long)-1)
-                    state->whole_on = pos - state->block_start >= WHOLE_MIN_INPUT;
+                    state->whole_on = pos - state->block_start >= WHOLE_MIN_BLOCK;
                 else                            /* first block: judge by the input at hand */
                     state->whole_on = have >= WHOLE_MIN_INPUT;
                 state->block_start = pos;

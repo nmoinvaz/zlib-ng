@@ -11,9 +11,12 @@
 #ifndef INFLATE_H_
 #define INFLATE_H_
 
-/* A fixed or dynamic block uses whole entries only when the previous one took at least WHOLE_MIN_INPUT
-   bytes of input, or for the first block, when that much input is at hand, since the build costs more
-   than blocks with few codes save */
+/* A fixed or dynamic block uses whole entries only when the previous one took at least WHOLE_MIN_BLOCK
+   bytes of input, or for the first block, when WHOLE_MIN_INPUT bytes are at hand, since the build costs
+   more than blocks with few codes save */
+#ifndef WHOLE_MIN_BLOCK
+#  define WHOLE_MIN_BLOCK 1024
+#endif
 #ifndef WHOLE_MIN_INPUT
 #  define WHOLE_MIN_INPUT 2048
 #endif
