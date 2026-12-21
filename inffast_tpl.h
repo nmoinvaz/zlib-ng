@@ -175,6 +175,8 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
     code here;                  /* retrieved table entry */
 #ifdef USE_WHOLE
     whole_table const *wcode;   /* local &state->whole */
+    uintptr_t in_cap, out_cap;  /* the bounds of a pass count, rounded up to whole passes */
+    uintptr_t far;              /* past this, no whole entry reaches back before beg */
     const whole_code *w;        /* retrieved whole entry */
 #endif
     unsigned op;                /* code bits, operation, extra bits, or */
@@ -207,6 +209,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #ifdef USE_WHOLE
     wcode = state->whole_on && (uintptr_t)beg > WHOLE_FARTHEST ? &state->whole : NULL;
     Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
+    in_cap = (uintptr_t)last + 7;
+    out_cap = (uintptr_t)end + 2 * WHOLE_LONGEST - 1;
+    far = (uintptr_t)beg + WHOLE_FARTHEST;
 #  if defined(__BMI2__) && defined(__x86_64__)
     /* The empty asm keeps the bit count in a register, so the index takes one BZHI */
 #    define WHOLE_INDEX_SETUP() uint64_t wbits = WHOLE_BITS; __asm__("" : "+r"(wbits))
@@ -241,7 +246,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             WHOLE_INDEX_SETUP(); \
             for (;;) { \
                 /* a pass reads at most 7 input bytes and writes at most 2 * WHOLE_LONGEST */ \
-                size_t passes = 1 + MIN((size_t)(last - in - 1) / 8, (size_t)(end - out - 1) / (2 * WHOLE_LONGEST)); \
+                size_t passes = MIN((in_cap - (uintptr_t)in) / 8, (out_cap - (uintptr_t)out) / (2 * WHOLE_LONGEST)); \
                 do { \
                     size_t at = WHOLE_INDEX(hold); \
                     REFILL(); \
@@ -260,7 +265,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
             } \
             whole_done_##checked:
             /* No whole entry reaches back further than WHOLE_FARTHEST */
-            if ((size_t)(out - beg) >= WHOLE_FARTHEST) {
+            if ((uintptr_t)out >= far) {
                 WHOLE_LOOP(0);
             } else {
                 WHOLE_LOOP(1);
