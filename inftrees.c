@@ -609,7 +609,7 @@ void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsi
             whole_dist *d = &dists[dist_to[len]++];
             d->at = (uint16_t)rev;
             d->most = (uint16_t)(base < WHOLE_LONGEST ? base : WHOLE_LONGEST);
-            d->part = (uint64_t)((1U << extra) - 1) << WHOLE_LOW | (uint64_t)(uint16_t)(0U - base) << WHOLE_BASE |
+            d->part = (uint64_t)(uint16_t)~((1U << extra) - 1) << WHOLE_LOW | (uint64_t)(uint16_t)(0U - base) << WHOLE_BASE |
                       (uint64_t)len << WHOLE_BEFORE | (uint64_t)(len + extra) << WHOLE_TOTAL;
         }
     }
