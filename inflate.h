@@ -147,6 +147,7 @@ struct ALIGNED_(64) inflate_state {
 
     uint16_t lens[320];         /* temporary storage for code lengths */
     uint16_t work[288];         /* work area for code table building */
+    uint16_t revs[288];         /* reversed codes, in the order of work */
     code codes[ENOUGH];         /* space for code tables */
     whole_table whole;          /* whole entries, for inflate_fast() */
     int whole_fixed;            /* whole holds the fixed code */

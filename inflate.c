@@ -330,7 +330,11 @@ static void fixedwhole(struct inflate_state *state) {
         lens[sym++] = 8;
     while (sym < 320)
         lens[sym++] = 5;
-    zng_inflate_whole(&state->whole, lens, 288, 32, state->lencode, state->lenbits);
+    /* The codes of a fixed block are free here, and give the sorted symbols and their reversed codes */
+    code *next = state->codes;
+    unsigned bits = state->lenbits;
+    zng_inflate_table(LENS, lens, 288, &next, &bits, state->work, state->revs);
+    zng_inflate_whole(&state->whole, lens, 288, 32, state->lencode, state->lenbits, state->work, state->revs);
     state->whole_fixed = 1;
 }
 
@@ -866,7 +870,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             state->next = state->codes;
             state->lencode = state->distcode = (const code *)(state->next);
             state->lenbits = 7;
-            ret = zng_inflate_table(CODES, state->lens, 19, &(state->next), &(state->lenbits), state->work);
+            ret = zng_inflate_table(CODES, state->lens, 19, &(state->next), &(state->lenbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid code lengths set");
                 break;
@@ -940,7 +944,7 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             state->next = state->codes;
             state->lencode = (const code *)(state->next);
             state->lenbits = MAX_LEN_ROOT_BITS;
-            ret = zng_inflate_table(LENS, state->lens, state->nlen, &(state->next), &(state->lenbits), state->work);
+            ret = zng_inflate_table(LENS, state->lens, state->nlen, &(state->next), &(state->lenbits), state->work, state->revs);
             if (ret) {
                 SET_BAD("invalid literal/lengths set");
                 break;
@@ -954,14 +958,6 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                     break;
                 }
             }
-            state->distcode = (const code *)(state->next);
-            state->distbits = 9;
-            ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
-                            &(state->next), &(state->distbits), state->work);
-            if (ret) {
-                SET_BAD("invalid distances set");
-                break;
-            }
             if (state->whole_on) {
                 /* Whole entries pay off through matches: a block whose length codes cover under a
                    sixteenth of the root, such as already compressed data, runs faster without them */
@@ -971,10 +967,19 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                         space += 1U << (state->lenbits - state->lens[sym]);
                 state->whole_on = space >= (1U << state->lenbits) / 16;
             }
+            /* before the distance table reuses work and revs */
             if (state->whole_on) {
                 zng_inflate_whole(&state->whole, state->lens, state->nlen, state->ndist, state->lencode,
-                                  state->lenbits);
+                                  state->lenbits, state->work, state->revs);
                 state->whole_fixed = 0;
+            }
+            state->distcode = (const code *)(state->next);
+            state->distbits = 9;
+            ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
+                            &(state->next), &(state->distbits), state->work, state->revs);
+            if (ret) {
+                SET_BAD("invalid distances set");
+                break;
             }
             Tracev((stderr, "inflate:       codes ok\n"));
             state->mode = LEN_;

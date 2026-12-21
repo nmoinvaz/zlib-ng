@@ -68,7 +68,7 @@ typedef enum {
 } codetype;
 
 int Z_INTERNAL zng_inflate_table (codetype type, uint16_t *lens, unsigned codes,
-                                  code * *table, unsigned *bits, uint16_t *work);
+                                  code * *table, unsigned *bits, uint16_t *work, uint16_t *revs);
 
 /* An entry that inflate_fast() writes without a branch on what it holds: one or two literals,
    or a match of up to 32 bytes whose distance is at least its length. Literals copy from
@@ -107,6 +107,6 @@ typedef struct {
 } whole_table;
 
 void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
-                                  const code *lcode, unsigned lenbits);
+                                  const code *lcode, unsigned lenbits, const uint16_t *sorted, const uint16_t *revs);
 
 #endif /* INFTREES_H_ */
