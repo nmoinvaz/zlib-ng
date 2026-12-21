@@ -614,15 +614,17 @@ void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsi
         }
     }
 
-    const uint64_t away = (uint64_t)(uint16_t)(0U - WHOLE_AWAY) << WHOLE_BASE | (uint64_t)63 << WHOLE_BEFORE;
+    const uint64_t away = (uint64_t)63 << WHOLE_BEFORE;
     for (len = 1; len <= WHOLE_BITS; len++) {
         unsigned half = 1U << (len - 1);
         if (len > 1) {
             memcpy(entries + half, entries, sizeof(whole_code) * half);
             memcpy(totals + half, totals, half);
         }
-        uint64_t one = away | (uint64_t)len << WHOLE_TOTAL | (uint64_t)1 << WHOLE_COUNT | (uint64_t)1 << WHOLE_ADV;
-        uint64_t two = away | (uint64_t)len << WHOLE_TOTAL | (uint64_t)2 << WHOLE_COUNT | (uint64_t)2 << WHOLE_ADV;
+        uint64_t one = away | (uint64_t)(uint16_t)(0U - (WHOLE_AWAY - 1)) << WHOLE_BASE | (uint64_t)len << WHOLE_TOTAL |
+                       (uint64_t)1 << WHOLE_COUNT | (uint64_t)1 << WHOLE_ADV;
+        uint64_t two = away | (uint64_t)(uint16_t)(0U - (WHOLE_AWAY - 2)) << WHOLE_BASE | (uint64_t)len << WHOLE_TOTAL |
+                       (uint64_t)2 << WHOLE_COUNT | (uint64_t)2 << WHOLE_ADV;
         for (i = lit_at[len]; i < lit_at[len + 1]; i++)
             whole_put(entries, totals, lit_rev[i], one | (uint64_t)lit_sym[i] << WHOLE_LIT1, len);
         for (unsigned a = 1; a < len; a++) {

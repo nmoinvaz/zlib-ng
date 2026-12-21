@@ -79,7 +79,8 @@ typedef struct {
     union {
         struct {
             uint16_t low;   /* the literals, or the mask of the distance extra bits */
-            uint16_t base;  /* minus the distance base or WHOLE_AWAY, or the length base of a split */
+            uint16_t base;  /* added to out for the copy source: minus the distance base, or count minus
+                               WHOLE_AWAY for literals; the length base of a split */
         };
         code here;          /* the lencode root entry, when total is WHOLE_SPLIT */
     };
