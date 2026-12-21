@@ -384,26 +384,26 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
 
     /* Codes of up to root bits go in the root table once each, and copying the table so far to its upper
        half repeats every shorter entry */
-    while (len <= root) {
-        here = code_at(&tmpl[work[sym]], len - drop);
+    for (; len <= root; len++) {
+        unsigned n = count[len], step = 0x8000u >> (len - 1);
+        if (n == 0)
+            continue;
         while (filled < 1U << len) {
             memcpy(next + filled, next, filled * sizeof(code));
             filled <<= 1;
         }
-        next[huff] = here;
-        revs[sym] = (uint16_t)huff;
-
-        /* backwards increment the len-bit code huff */
-        rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
-        huff = zng_bitreverse16(rhuff);
-
-        sym++;
-        if (--(count[len]) == 0) {
-            if (len == max)
-                goto codes_done;
-            len = lens[work[sym]];
-        }
+        do {                            /* no call in here, so its values stay in registers */
+            next[huff] = code_at(&tmpl[work[sym]], len);
+            revs[sym++] = (uint16_t)huff;
+            rhuff = (uint16_t)(rhuff + step);       /* backwards increment the len-bit code huff */
+            huff = zng_bitreverse16(rhuff);
+        } while (--n);
     }
+    if (max <= root) {
+        len = max;
+        goto codes_done;
+    }
+    len = lens[work[sym]];
 
     /* Longer codes go in sub-tables */
     for (;;) {
