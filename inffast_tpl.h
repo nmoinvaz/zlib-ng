@@ -203,6 +203,14 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #ifdef USE_WHOLE
     wcode = state->whole_on && (uintptr_t)beg > WHOLE_FARTHEST ? &state->whole : NULL;
     Z_TOUCH(wcode);     /* keep the table pointer in a register, not rebuilt from state each lookup */
+#  if defined(__BMI2__) && defined(__x86_64__)
+    /* The empty asm keeps the bit count in a register, so the index takes one BZHI */
+#    define WHOLE_INDEX_SETUP() uint64_t wbits = WHOLE_BITS; __asm__("" : "+r"(wbits))
+#    define WHOLE_INDEX(h) ((size_t)__builtin_ia32_bzhi_di((h), wbits))
+#  else
+#    define WHOLE_INDEX_SETUP() do {} while (0)
+#    define WHOLE_INDEX(h) ((size_t)((h) & ((1U << WHOLE_BITS) - 1)))
+#  endif
 #endif
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
@@ -226,13 +234,14 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #ifdef USE_WHOLE
         if (wcode != NULL) {
 #define WHOLE_LOOP(checked) \
+            WHOLE_INDEX_SETUP(); \
             for (;;) { \
-                size_t at = hold & ((1U << WHOLE_BITS) - 1); \
+                size_t at = WHOLE_INDEX(hold); \
                 REFILL(); \
                 w = &wcode->entry[at]; \
                 if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) \
                     break; \
-                at = hold & ((1U << WHOLE_BITS) - 1); \
+                at = WHOLE_INDEX(hold); \
                 w = &wcode->entry[at]; \
                 if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) { \
                     REFILL();       /* the full decode then always starts from a refill */ \
@@ -242,10 +251,11 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                     goto leave; \
             }
             /* No whole entry reaches back further than WHOLE_FARTHEST */
-            if ((size_t)(out - beg) >= WHOLE_FARTHEST)
+            if ((size_t)(out - beg) >= WHOLE_FARTHEST) {
                 WHOLE_LOOP(0)
-            else
+            } else {
                 WHOLE_LOOP(1)
+            }
 #undef WHOLE_LOOP
             if (w->total > WHOLE_SPLIT) {       /* a length code: its distance takes the full decode */
                 len = w->base + (unsigned)((hold >> w->before) & w->low);
