@@ -134,6 +134,67 @@ static inline void count_lengths(uint16_t *lens, int codes, uint16_t *count) {
 #endif
 }
 
+/* Each symbol's table entry before its code bits go in. They are added to bits, and to op when op has bit 4
+   set, for a length or distance code, whose op is then 16 plus its code bits */
+static const code codes_tmpl[19] = {
+    {0,0,0}, {0,0,1}, {0,0,2}, {0,0,3}, {0,0,4}, {0,0,5}, {0,0,6}, {0,0,7}, {0,0,8}, {0,0,9},
+    {0,0,10}, {0,0,11}, {0,0,12}, {0,0,13}, {0,0,14}, {0,0,15}, {0,0,16}, {0,0,17}, {0,0,18}
+};
+static const code lens_tmpl[288] = {
+    {0,0,0}, {0,0,1}, {0,0,2}, {0,0,3}, {0,0,4}, {0,0,5}, {0,0,6}, {0,0,7}, {0,0,8}, {0,0,9},
+    {0,0,10}, {0,0,11}, {0,0,12}, {0,0,13}, {0,0,14}, {0,0,15}, {0,0,16}, {0,0,17}, {0,0,18}, {0,0,19},
+    {0,0,20}, {0,0,21}, {0,0,22}, {0,0,23}, {0,0,24}, {0,0,25}, {0,0,26}, {0,0,27}, {0,0,28}, {0,0,29},
+    {0,0,30}, {0,0,31}, {0,0,32}, {0,0,33}, {0,0,34}, {0,0,35}, {0,0,36}, {0,0,37}, {0,0,38}, {0,0,39},
+    {0,0,40}, {0,0,41}, {0,0,42}, {0,0,43}, {0,0,44}, {0,0,45}, {0,0,46}, {0,0,47}, {0,0,48}, {0,0,49},
+    {0,0,50}, {0,0,51}, {0,0,52}, {0,0,53}, {0,0,54}, {0,0,55}, {0,0,56}, {0,0,57}, {0,0,58}, {0,0,59},
+    {0,0,60}, {0,0,61}, {0,0,62}, {0,0,63}, {0,0,64}, {0,0,65}, {0,0,66}, {0,0,67}, {0,0,68}, {0,0,69},
+    {0,0,70}, {0,0,71}, {0,0,72}, {0,0,73}, {0,0,74}, {0,0,75}, {0,0,76}, {0,0,77}, {0,0,78}, {0,0,79},
+    {0,0,80}, {0,0,81}, {0,0,82}, {0,0,83}, {0,0,84}, {0,0,85}, {0,0,86}, {0,0,87}, {0,0,88}, {0,0,89},
+    {0,0,90}, {0,0,91}, {0,0,92}, {0,0,93}, {0,0,94}, {0,0,95}, {0,0,96}, {0,0,97}, {0,0,98}, {0,0,99},
+    {0,0,100}, {0,0,101}, {0,0,102}, {0,0,103}, {0,0,104}, {0,0,105}, {0,0,106}, {0,0,107}, {0,0,108}, {0,0,109},
+    {0,0,110}, {0,0,111}, {0,0,112}, {0,0,113}, {0,0,114}, {0,0,115}, {0,0,116}, {0,0,117}, {0,0,118}, {0,0,119},
+    {0,0,120}, {0,0,121}, {0,0,122}, {0,0,123}, {0,0,124}, {0,0,125}, {0,0,126}, {0,0,127}, {0,0,128}, {0,0,129},
+    {0,0,130}, {0,0,131}, {0,0,132}, {0,0,133}, {0,0,134}, {0,0,135}, {0,0,136}, {0,0,137}, {0,0,138}, {0,0,139},
+    {0,0,140}, {0,0,141}, {0,0,142}, {0,0,143}, {0,0,144}, {0,0,145}, {0,0,146}, {0,0,147}, {0,0,148}, {0,0,149},
+    {0,0,150}, {0,0,151}, {0,0,152}, {0,0,153}, {0,0,154}, {0,0,155}, {0,0,156}, {0,0,157}, {0,0,158}, {0,0,159},
+    {0,0,160}, {0,0,161}, {0,0,162}, {0,0,163}, {0,0,164}, {0,0,165}, {0,0,166}, {0,0,167}, {0,0,168}, {0,0,169},
+    {0,0,170}, {0,0,171}, {0,0,172}, {0,0,173}, {0,0,174}, {0,0,175}, {0,0,176}, {0,0,177}, {0,0,178}, {0,0,179},
+    {0,0,180}, {0,0,181}, {0,0,182}, {0,0,183}, {0,0,184}, {0,0,185}, {0,0,186}, {0,0,187}, {0,0,188}, {0,0,189},
+    {0,0,190}, {0,0,191}, {0,0,192}, {0,0,193}, {0,0,194}, {0,0,195}, {0,0,196}, {0,0,197}, {0,0,198}, {0,0,199},
+    {0,0,200}, {0,0,201}, {0,0,202}, {0,0,203}, {0,0,204}, {0,0,205}, {0,0,206}, {0,0,207}, {0,0,208}, {0,0,209},
+    {0,0,210}, {0,0,211}, {0,0,212}, {0,0,213}, {0,0,214}, {0,0,215}, {0,0,216}, {0,0,217}, {0,0,218}, {0,0,219},
+    {0,0,220}, {0,0,221}, {0,0,222}, {0,0,223}, {0,0,224}, {0,0,225}, {0,0,226}, {0,0,227}, {0,0,228}, {0,0,229},
+    {0,0,230}, {0,0,231}, {0,0,232}, {0,0,233}, {0,0,234}, {0,0,235}, {0,0,236}, {0,0,237}, {0,0,238}, {0,0,239},
+    {0,0,240}, {0,0,241}, {0,0,242}, {0,0,243}, {0,0,244}, {0,0,245}, {0,0,246}, {0,0,247}, {0,0,248}, {0,0,249},
+    {0,0,250}, {0,0,251}, {0,0,252}, {0,0,253}, {0,0,254}, {0,0,255}, {0,96,0}, {0,16,3}, {0,16,4}, {0,16,5},
+    {0,16,6}, {0,16,7}, {0,16,8}, {0,16,9}, {0,16,10}, {1,16,11}, {1,16,13}, {1,16,15}, {1,16,17}, {2,16,19},
+    {2,16,23}, {2,16,27}, {2,16,31}, {3,16,35}, {3,16,43}, {3,16,51}, {3,16,59}, {4,16,67}, {4,16,83}, {4,16,99},
+    {4,16,115}, {5,16,131}, {5,16,163}, {5,16,195}, {5,16,227}, {0,16,258}, {7,199,0}, {11,75,0}
+};
+static const code dists_tmpl[32] = {
+    {0,16,1}, {0,16,2}, {0,16,3}, {0,16,4}, {1,16,5}, {1,16,7}, {2,16,9}, {2,16,13},
+    {3,16,17}, {3,16,25}, {4,16,33}, {4,16,49}, {5,16,65}, {5,16,97}, {6,16,129}, {6,16,193},
+    {7,16,257}, {7,16,385}, {8,16,513}, {8,16,769}, {9,16,1025}, {9,16,1537}, {10,16,2049}, {10,16,3073},
+    {11,16,4097}, {11,16,6145}, {12,16,8193}, {12,16,12289}, {13,16,16385}, {13,16,24577}, {0,64,0}, {0,64,0}
+};
+
+#if BYTE_ORDER == LITTLE_ENDIAN
+#  define CODE_BITS_ONE 0x1U
+#  define CODE_OP_ONE 0x100U
+#else
+#  define CODE_BITS_ONE 0x1000000U
+#  define CODE_OP_ONE 0x10000U
+#endif
+
+/* The entry of a symbol whose code takes b bits in this table */
+static inline code code_at(const code *tmpl, unsigned b) {
+    uint32_t t = zng_memread_4(tmpl);
+    t += b * (CODE_BITS_ONE | ((t >> 4) & CODE_OP_ONE));  /* bit 4 of op lands on op's lowest bit */
+    code here;
+    memcpy(&here, &t, sizeof(here));
+    return here;
+}
+
 static const uint16_t lbase[31] = { /* Length codes 257..285 base */
     3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
     35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0};
@@ -180,9 +241,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     unsigned mask;                /* mask for low root bits */
     code here;                    /* table entry for duplication */
     code *next;                   /* next available space in table */
-    const uint16_t *base = NULL;  /* base value table to use */
-    const uint16_t *extra = NULL; /* extra bits table to use */
-    unsigned match = 0;           /* use base and extra for symbol >= match */
+    const code *tmpl;             /* entries of the symbols */
     uint16_t ALIGNED_(16) count[MAX_BITS+1]; /* number of codes of each length */
     uint16_t offs[MAX_BITS+1];    /* offsets in table for each length */
 
@@ -303,20 +362,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     Assert(sizeof(code) == 4, "code entry must be exactly 4 bytes");
 
     /* set up for code type */
-    switch (type) {
-    case CODES:
-        base = extra = work;    /* dummy value--not used */
-        match = 20;
-        break;
-    case LENS:
-        base = lbase;
-        extra = lext;
-        match = 257;
-        break;
-    case DISTS:
-        base = dbase;
-        extra = dext;
-    }
+    tmpl = type == CODES ? codes_tmpl : type == LENS ? lens_tmpl : dists_tmpl;
 
     /* initialize state for loop */
     rhuff = 0;                  /* starting code, reversed */
@@ -339,19 +385,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
     /* Codes of up to root bits go in the root table once each, and copying the table so far to its upper
        half repeats every shorter entry */
     while (len <= root) {
-        here.bits = (unsigned char)(len - drop);
-        if (LIKELY(work[sym] >= match)) {
-            unsigned op = extra[work[sym] - match];
-            here.op = COMBINE_OP(op, here.bits);
-            here.bits = COMBINE_BITS(here.bits, op);
-            here.val = base[work[sym] - match];
-        } else if (work[sym] + 1U < match) {
-            here.op = (unsigned char)0;
-            here.val = work[sym];
-        } else {
-            here.op = (unsigned char)(32 + 64);         /* end of block */
-            here.val = 0;
-        }
+        here = code_at(&tmpl[work[sym]], len - drop);
         while (filled < 1U << len) {
             memcpy(next + filled, next, filled * sizeof(code));
             filled <<= 1;
@@ -407,19 +441,7 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
             (*table)[low].val = (uint16_t)(next - *table);
         }
 
-        here.bits = (unsigned char)(len - drop);
-        if (LIKELY(work[sym] >= match)) {
-            unsigned op = extra[work[sym] - match];
-            here.op = COMBINE_OP(op, here.bits);
-            here.bits = COMBINE_BITS(here.bits, op);
-            here.val = base[work[sym] - match];
-        } else if (work[sym] + 1U < match) {
-            here.op = (unsigned char)0;
-            here.val = work[sym];
-        } else {
-            here.op = (unsigned char)(32 + 64);         /* end of block */
-            here.val = 0;
-        }
+        here = code_at(&tmpl[work[sym]], len - drop);
 
         revs[sym] = (uint16_t)huff;
 
