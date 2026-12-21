@@ -86,7 +86,7 @@ static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned
     size_t count = w->count, adv = w->adv, low = w->low;
     if (LIKELY(total < WHOLE_SPLIT)) {
         /* Doesn't wrap, since inflate_fast() takes whole entries only when beg is above any distance */
-        uintptr_t from = (uintptr_t)*out - w->base - (size_t)((*hold >> w->before) & low);
+        uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - (size_t)((*hold >> w->before) & low);
         if (LIKELY(from >= (uintptr_t)beg)) {
             wholecopy(*out + count, (const uint8_t *)from + count, *out, (uint16_t)low);
             *out += adv;
