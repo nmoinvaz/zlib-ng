@@ -408,10 +408,6 @@ rem_bytes:
     return out;
 }
 
-static Z_NOINLINE uint8_t* CHUNKMEMSET_OUTLINE(uint8_t *out, uint8_t *from, size_t len) {
-    return CHUNKMEMSET(out, from, len, 0);
-}
-
 Z_INTERNAL uint8_t* CHUNKMEMSET_SAFE(uint8_t *out, uint8_t *from, size_t len, size_t left) {
 #if OPTIMAL_CMP < 32
     static const uintptr_t align_mask = 7;
