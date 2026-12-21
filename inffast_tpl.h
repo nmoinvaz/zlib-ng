@@ -79,15 +79,15 @@ static inline void wholecopy(uint8_t *out, const uint8_t *from, uint8_t *out2, u
 }
 
 /* Write one whole entry and drop its bits, or return 0 and change nothing when the entry needs the
-   full decode or reaches back past this call's output. */
+   full decode or, if checked, reaches back past this call's output. */
 static Z_FORCEINLINE int whole_entry(const whole_code *w, size_t total, unsigned char **out,
-                                     const unsigned char *beg, uint64_t *hold, bits_t *bits) {
+                                     const unsigned char *beg, uint64_t *hold, bits_t *bits, int checked) {
     /* Read every field before the copy, whose stores the compiler can't tell apart from the table */
     size_t count = w->count, adv = w->adv, low = w->low;
     if (LIKELY((total & WHOLE_SPLIT_FLAG) == 0)) {
         /* Doesn't wrap, since inflate_fast() takes whole entries only when beg is above any distance */
         uintptr_t from = (uintptr_t)*out + (uintptr_t)(intptr_t)(int16_t)w->base - (size_t)((*hold >> w->before) & low);
-        if (LIKELY(from >= (uintptr_t)beg)) {
+        if (LIKELY(!checked || from >= (uintptr_t)beg)) {
             wholecopy(*out + count, (const uint8_t *)from + count, *out, (uint16_t)low);
             *out += adv;
             *hold >>= total;
@@ -225,21 +225,28 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
            before consuming at most MAX_BITS + MAX_DIST_EXTRA_BITS. */
 #ifdef USE_WHOLE
         if (wcode != NULL) {
-            for (;;) {
-                size_t at = hold & ((1U << WHOLE_BITS) - 1);
-                REFILL();
-                w = &wcode->entry[at];
-                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits)))
-                    break;
-                at = hold & ((1U << WHOLE_BITS) - 1);
-                w = &wcode->entry[at];
-                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits))) {
-                    REFILL();       /* the full decode then always starts from a refill */
-                    break;
-                }
-                if (UNLIKELY(in >= last || out >= end))
-                    goto leave;
+#define WHOLE_LOOP(checked) \
+            for (;;) { \
+                size_t at = hold & ((1U << WHOLE_BITS) - 1); \
+                REFILL(); \
+                w = &wcode->entry[at]; \
+                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) \
+                    break; \
+                at = hold & ((1U << WHOLE_BITS) - 1); \
+                w = &wcode->entry[at]; \
+                if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) { \
+                    REFILL();       /* the full decode then always starts from a refill */ \
+                    break; \
+                } \
+                if (UNLIKELY(in >= last || out >= end)) \
+                    goto leave; \
             }
+            /* No whole entry reaches back further than WHOLE_FARTHEST */
+            if ((size_t)(out - beg) >= WHOLE_FARTHEST)
+                WHOLE_LOOP(0)
+            else
+                WHOLE_LOOP(1)
+#undef WHOLE_LOOP
             if (w->total > WHOLE_SPLIT) {       /* a length code: its distance takes the full decode */
                 len = w->base + (unsigned)((hold >> w->before) & w->low);
                 TRACE_LENGTH(len);
