@@ -162,7 +162,7 @@ static const uint16_t dext[32] = { /* Distance codes 0..29 extra */
    longest code or if it is less than the shortest code.
  */
 int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
-                                 code * *table, unsigned *bits, uint16_t *work) {
+                                 code * *table, unsigned *bits, uint16_t *work, uint16_t *revs) {
     unsigned len;                 /* a code's length in bits */
     unsigned sym;                 /* index of code symbols */
     unsigned min, max;            /* minimum and maximum code lengths */
@@ -336,9 +336,77 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
         (type == DISTS && used > ENOUGH_DISTS))
         return 1;
 
-    /* process all codes and make table entries */
+    /* Codes of up to root bits go in the root table once each, and copying the table so far to its upper
+       half repeats every shorter entry */
+    while (len <= root) {
+        here.bits = (unsigned char)(len - drop);
+        if (LIKELY(work[sym] >= match)) {
+            unsigned op = extra[work[sym] - match];
+            here.op = COMBINE_OP(op, here.bits);
+            here.bits = COMBINE_BITS(here.bits, op);
+            here.val = base[work[sym] - match];
+        } else if (work[sym] + 1U < match) {
+            here.op = (unsigned char)0;
+            here.val = work[sym];
+        } else {
+            here.op = (unsigned char)(32 + 64);         /* end of block */
+            here.val = 0;
+        }
+        while (filled < 1U << len) {
+            memcpy(next + filled, next, filled * sizeof(code));
+            filled <<= 1;
+        }
+        next[huff] = here;
+        revs[sym] = (uint16_t)huff;
+
+        /* backwards increment the len-bit code huff */
+        rhuff = (uint16_t)(rhuff + (0x8000u >> (len - 1)));
+        huff = zng_bitreverse16(rhuff);
+
+        sym++;
+        if (--(count[len]) == 0) {
+            if (len == max)
+                goto codes_done;
+            len = lens[work[sym]];
+        }
+    }
+
+    /* Longer codes go in sub-tables */
     for (;;) {
-        /* create table entry */
+        if ((huff & mask) != low) {
+            /* if first time, finish the root table and transition to sub-tables */
+            if (drop == 0) {
+                for (; filled < used; filled <<= 1)
+                    memcpy(next + filled, next, filled * sizeof(code));
+                drop = root;
+            }
+
+            /* increment past last table */
+            next += 1U << curr;
+
+            /* determine length of next table */
+            curr = len - drop;
+            left = (int)(1 << curr);
+            while (curr + drop < max) {
+                left -= count[curr + drop];
+                if (left <= 0)
+                    break;
+                curr++;
+                left <<= 1;
+            }
+
+            /* check for enough space */
+            used += 1U << curr;
+            if ((type == LENS && used > ENOUGH_LENS) || (type == DISTS && used > ENOUGH_DISTS))
+                return 1;
+
+            /* point entry in root table to sub-table */
+            low = huff & mask;
+            (*table)[low].op = (unsigned char)curr;
+            (*table)[low].bits = (unsigned char)root;
+            (*table)[low].val = (uint16_t)(next - *table);
+        }
+
         here.bits = (unsigned char)(len - drop);
         if (LIKELY(work[sym] >= match)) {
             unsigned op = extra[work[sym] - match];
@@ -353,18 +421,12 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
             here.val = 0;
         }
 
+        revs[sym] = (uint16_t)huff;
+
         /* replicate for those indices with low len bits equal to huff */
         incr = 1U << (len - drop);
         fill = 1U << curr;
-        min = fill;                 /* save offset to next table */
-        if (drop == 0) {
-            /* Copying the root table so far to its upper half repeats every shorter entry */
-            while (filled < incr) {
-                memcpy(next + filled, next, filled * sizeof(code));
-                filled <<= 1;
-            }
-            next[huff] = here;
-        } else {
+        {
             /* `here` is a 4-byte struct that the compiler writes one field at a time.
                Read it as a packed uint32_t so each slot is filled by a single store. */
             uint32_t here_u32 = zng_memread_4(&here);
@@ -395,43 +457,9 @@ int Z_INTERNAL zng_inflate_table(codetype type, uint16_t *lens, unsigned codes,
                 break;
             len = lens[work[sym]];
         }
-
-        /* create new sub-table if needed */
-        if (len > root && (huff & mask) != low) {
-            /* if first time, finish the root table and transition to sub-tables */
-            if (drop == 0) {
-                for (; filled < used; filled <<= 1)
-                    memcpy(next + filled, next, filled * sizeof(code));
-                drop = root;
-            }
-
-            /* increment past last table */
-            next += min;            /* here min is 1 << curr */
-
-            /* determine length of next table */
-            curr = len - drop;
-            left = (int)(1 << curr);
-            while (curr + drop < max) {
-                left -= count[curr + drop];
-                if (left <= 0)
-                    break;
-                curr++;
-                left <<= 1;
-            }
-
-            /* check for enough space */
-            used += 1U << curr;
-            if ((type == LENS && used > ENOUGH_LENS) || (type == DISTS && used > ENOUGH_DISTS))
-                return 1;
-
-            /* point entry in root table to sub-table */
-            low = huff & mask;
-            (*table)[low].op = (unsigned char)curr;
-            (*table)[low].bits = (unsigned char)root;
-            (*table)[low].val = (uint16_t)(next - *table);
-        }
     }
 
+codes_done:
     if (drop == 0) {
         for (; filled < 1U << root; filled <<= 1)
             memcpy(next + filled, next, filled * sizeof(code));
@@ -503,14 +531,12 @@ static inline void whole_put(whole_code *Z_RESTRICT entries, uint8_t *Z_RESTRICT
 }
 
 void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsigned nlen, unsigned ndist,
-                                  const code *lcode, unsigned lenbits) {
+                                  const code *lcode, unsigned lenbits, const uint16_t *sorted, const uint16_t *revs) {
     uint16_t ALIGNED_(16) count[MAX_BITS + 1];
     uint16_t ALIGNED_(16) lits[MAX_BITS + 1];
-    uint16_t next[MAX_BITS + 1];
-    uint16_t lit_at[MAX_BITS + 2], oth_at[MAX_BITS + 2], run_at[MAX_BITS + 2], dist_at[MAX_BITS + 2];
-    uint16_t lit_to[MAX_BITS + 2], oth_to[MAX_BITS + 2], run_to[MAX_BITS + 2], dist_to[MAX_BITS + 2];
-    uint16_t lit_rev[256];              /* reversed codes of the literals, by code length */
-    uint8_t lit_sym[256];               /* the literals */
+    uint16_t at[MAX_BITS + 2], onext[MAX_BITS + 1];
+    uint16_t oth_at[MAX_BITS + 2], run_at[MAX_BITS + 2], dist_at[MAX_BITS + 2];
+    uint16_t oth_to[MAX_BITS + 2], run_to[MAX_BITS + 2], dist_to[MAX_BITS + 2];
     uint16_t oth[32];                   /* reversed codes of the other symbols, by code length */
     uint64_t oth_entry[32];             /* their entries */
     whole_run runs[WHOLE_LONGEST], found[WHOLE_LONGEST];
@@ -518,45 +544,36 @@ void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsi
     const uint16_t *dlens = lens + nlen;
     whole_code *Z_RESTRICT entries = whole->entry;
     uint8_t *Z_RESTRICT totals = whole->total;
-    unsigned size = 1U << WHOLE_BITS, lmask = (1U << lenbits) - 1, sym, len, left = 1, longer = 0, nrun = 0, i, j;
+    unsigned size = 1U << WHOLE_BITS, lmask = (1U << lenbits) - 1, sym, len, left = 1, nrun = 0, i, j;
 
     count_lengths((uint16_t *)lens, 256, lits);
     count_lengths((uint16_t *)lens + 256, (int)nlen - 256, count);
     for (len = 0; len <= MAX_BITS; len++)
         count[len] += lits[len];
     count[0] = 0;
-    next[1] = 0;
+    at[1] = 0;
     for (len = 1; len <= MAX_BITS; len++) {
         left = (left << 1) - count[len];
-        if (len < MAX_BITS)
-            next[len + 1] = (uint16_t)((next[len] + count[len]) << 1);
-        if (len > WHOLE_BITS)
-            longer += count[len];
+        at[len + 1] = (uint16_t)(at[len] + count[len]);
+        onext[len] = (uint16_t)(at[len] + lits[len]);
     }
     if (left != 0) {                    /* incomplete code: some indexes have no symbol */
         for (i = 0; i < size; i++)
             whole_put(entries, totals, i, whole_split(&lcode[i & lmask]), WHOLE_SPLIT);
     }
 
-    lit_at[1] = oth_at[1] = 0;
-    for (len = 1; len <= MAX_BITS; len++) {
-        unsigned in = len <= WHOLE_BITS;
-        lit_at[len + 1] = (uint16_t)(lit_at[len] + (in ? lits[len] : 0));
-        oth_at[len + 1] = (uint16_t)(oth_at[len] + (in ? count[len] - lits[len] : 0));
-    }
-    memcpy(lit_to, lit_at, sizeof(lit_to));
+    oth_at[1] = 0;
+    for (len = 1; len <= MAX_BITS; len++)
+        oth_at[len + 1] = (uint16_t)(oth_at[len] + (len <= WHOLE_BITS ? count[len] - lits[len] : 0));
     memcpy(oth_to, oth_at, sizeof(oth_to));
     memset(run_at, 0, sizeof(run_at));
-    for (sym = 0; sym < nlen; sym++) {
+    /* In sorted, each code length's literals come first, so the other symbols of a length follow them in
+       symbol order, which keeps the runs below in order of length */
+    for (sym = 256; sym < nlen; sym++) {
         len = lens[sym];
         if (len == 0 || len > WHOLE_BITS)
             continue;
-        unsigned rev = zng_bitreverse16(next[len]++) >> (16 - len);
-        if (sym < 256) {
-            lit_rev[lit_to[len]] = (uint16_t)rev;
-            lit_sym[lit_to[len]++] = (uint8_t)sym;
-            continue;
-        }
+        unsigned rev = revs[onext[len]++];
         oth[oth_to[len]] = (uint16_t)rev;
         if (sym < 257 || sym > 285) {
             oth_entry[oth_to[len]++] = whole_split(&lcode[rev & lmask]);
@@ -625,17 +642,17 @@ void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsi
                        (uint64_t)1 << WHOLE_COUNT | (uint64_t)1 << WHOLE_ADV;
         uint64_t two = away | (uint64_t)(uint16_t)(0U - (WHOLE_AWAY - 2)) << WHOLE_BASE | (uint64_t)len << WHOLE_TOTAL |
                        (uint64_t)2 << WHOLE_COUNT | (uint64_t)2 << WHOLE_ADV;
-        for (i = lit_at[len]; i < lit_at[len + 1]; i++)
-            whole_put(entries, totals, lit_rev[i], one | (uint64_t)lit_sym[i] << WHOLE_LIT1, len);
+        for (i = at[len]; i < at[len] + lits[len]; i++)
+            whole_put(entries, totals, revs[i], one | (uint64_t)sorted[i] << WHOLE_LIT1, len);
         for (unsigned a = 1; a < len; a++) {
             unsigned b = len - a;
-            if (lit_at[a] == lit_at[a + 1])
+            if (lits[a] == 0)
                 continue;
-            for (j = lit_at[b]; j < lit_at[b + 1]; j++) {
-                uint64_t t = two | (uint64_t)lit_sym[j] << WHOLE_LIT2;
-                unsigned high = (unsigned)lit_rev[j] << a;
-                for (i = lit_at[a]; i < lit_at[a + 1]; i++)
-                    whole_put(entries, totals, high | lit_rev[i], t | (uint64_t)lit_sym[i] << WHOLE_LIT1, len);
+            for (j = at[b]; j < at[b] + lits[b]; j++) {
+                uint64_t t = two | (uint64_t)sorted[j] << WHOLE_LIT2;
+                unsigned high = (unsigned)revs[j] << a;
+                for (i = at[a]; i < at[a] + lits[a]; i++)
+                    whole_put(entries, totals, high | revs[i], t | (uint64_t)sorted[i] << WHOLE_LIT1, len);
             }
         }
         for (i = oth_at[len]; i < oth_at[len + 1]; i++)
@@ -654,13 +671,8 @@ void Z_INTERNAL zng_inflate_whole(whole_table *whole, const uint16_t *lens, unsi
         }
     }
 
-    if (longer) {                       /* codes longer than WHOLE_BITS go to lencode's subtables */
-        for (sym = 0; sym < nlen; sym++) {
-            len = lens[sym];
-            if (len <= WHOLE_BITS)
-                continue;
-            unsigned at = (zng_bitreverse16(next[len]++) >> (16 - len)) & (size - 1);
-            whole_put(entries, totals, at, whole_split(&lcode[at & lmask]), WHOLE_SPLIT);
-        }
+    for (i = at[WHOLE_BITS + 1]; i < at[MAX_BITS + 1]; i++) {   /* longer codes go to lencode's subtables */
+        unsigned low = revs[i] & (size - 1);
+        whole_put(entries, totals, low, whole_split(&lcode[low & lmask]), WHOLE_SPLIT);
     }
 }

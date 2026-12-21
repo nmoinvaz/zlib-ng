@@ -636,7 +636,7 @@ static void cover_inflate(void) {
 static void cover_trees(void) {
     int ret;
     unsigned bits;
-    uint16_t lens[16], work[16];
+    uint16_t lens[16], work[16], revs[16];
     code *next, table[ENOUGH_DISTS];
 
     /* we need to call inflate_table() directly in order to manifest not-
@@ -646,11 +646,11 @@ static void cover_trees(void) {
     lens[15] = 15;
     next = table;
     bits = 15;
-    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work);
+    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work, revs);
                                                 assert(ret == 1);
     next = table;
     bits = 1;
-    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work);
+    ret = zng_inflate_table(DISTS, lens, 16, &next, &bits, work, revs);
                                                 assert(ret == 1);
     fputs("inflate_table not enough errors\n", stderr);
     Z_UNUSED(ret);
