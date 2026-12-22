@@ -222,6 +222,14 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
 #    define WHOLE_INDEX_SETUP() do {} while (0)
 #    define WHOLE_INDEX(h) ((size_t)((h) & ((1U << WHOLE_BITS) - 1)))
 #  endif
+#  ifdef ARCH_X86
+#    define WHOLE_TOTAL_SETUP() do {} while (0)
+#    define WHOLE_TOTAL(at) wcode->total[at]
+#  else
+    /* total[] is too far from wcode for one load to reach, so its address gets a register */
+#    define WHOLE_TOTAL_SETUP() const uint8_t *wtotal = wcode->total; Z_TOUCH(wtotal)
+#    define WHOLE_TOTAL(at) wtotal[at]
+#  endif
 #endif
     lmask = (1U << state->lenbits) - 1;
     dmask = (1U << state->distbits) - 1;
@@ -253,6 +261,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
         if (wcode != NULL) {
 #define WHOLE_LOOP(checked) \
             WHOLE_INDEX_SETUP(); \
+            WHOLE_TOTAL_SETUP(); \
             for (;;) { \
                 /* a pass reads at most 7 input bytes and writes at most 2 * WHOLE_LONGEST */ \
                 size_t passes = MIN((in_cap - (uintptr_t)in) / 8, (out_cap - (uintptr_t)out) / (2 * WHOLE_LONGEST)); \
@@ -260,11 +269,11 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                     size_t at = WHOLE_INDEX(hold); \
                     REFILL(); \
                     w = &wcode->entry[at]; \
-                    if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) \
+                    if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, checked))) \
                         goto whole_done_##checked; \
                     at = WHOLE_INDEX(hold); \
                     w = &wcode->entry[at]; \
-                    if (UNLIKELY(!whole_entry(w, wcode->total[at], &out, beg, &hold, &bits, checked))) { \
+                    if (UNLIKELY(!whole_entry(w, WHOLE_TOTAL(at), &out, beg, &hold, &bits, checked))) { \
                         REFILL();       /* the full decode then always starts from a refill */ \
                         goto whole_done_##checked; \
                     } \
