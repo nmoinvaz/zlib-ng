@@ -64,6 +64,8 @@ Z_FORCEINLINE static struct match SUFFIX(find_best_match)(deflate_state *s, uint
             /* this can happen due to some restarts */
             return m;
         }
+        if (run_beats_match(s, s->window + m.strstart, s->lookahead, match_len, m.strstart - m.match_start))
+            return m;
         m.match_length = match_len;
 
         /* We want to skip hashing overlapping positions when dist < match_length,

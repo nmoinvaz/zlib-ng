@@ -77,10 +77,22 @@ static void send_all_trees   (deflate_state *s, int lcodes, int dcodes, int blco
 static void compress_block   (deflate_state *s, const ct_data *ltree, const ct_data *dtree);
 static int  detect_data_type (deflate_state *s);
 
+#define SPLIT_CHECK_SYMS  512    /* symbols between checks */
+#define SPLIT_MIN_BLOCK   5000   /* bytes, shorter blocks don't pay for their trees */
+
+/* Shortest match length for each length code, minus STD_MIN_MATCH */
+static const uint8_t base_length[LENGTH_CODES] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 255
+};
+
 /* ===========================================================================
  * Initialize the tree data structures for a new zlib stream.
  */
 void Z_INTERNAL zng_tr_init(deflate_state *s) {
+    /* Prices are read from the previous block's trees, and the first block has none */
+    memset(s->dyn_ltree, 0, sizeof(s->dyn_ltree));
+    memset(s->dyn_dtree, 0, sizeof(s->dyn_dtree));
+
     s->l_desc.dyn_tree = s->dyn_ltree;
     s->l_desc.stat_desc = &static_l_desc;
 
@@ -119,6 +131,85 @@ static void init_block(deflate_state *s) {
     s->dyn_ltree[END_BLOCK].Freq = 1;
     s->opt_len = s->static_len = 0;
     s->sym_next = 0;
+
+    memset(s->split_count, 0, sizeof(s->split_count));
+    s->split_syms = 0;
+    s->probes = s->probe_hits = 0;
+    s->sym_end = (s->lit_bufsize - 1) * 3;
+    /* Fixed codes gain nothing from a split */
+    if (s->strategy != Z_FIXED)
+        s->sym_end = MIN(s->sym_end, SPLIT_CHECK_SYMS * 3);
+}
+
+/* ===========================================================================
+ * Count the block's symbols by type: literals by their top two bits and lowest bit, matches by
+ * whether they are shorter than 9 bytes. Return about how many bytes of input they cover.
+ */
+static uint32_t split_count_types(const deflate_state *s, uint32_t *count) {
+    const ct_data *lit = s->dyn_ltree;
+    const ct_data *len = s->dyn_ltree + LITERALS + 1;
+    uint32_t bytes = 0;
+
+    for (int i = 0; i < SPLIT_LIT_TYPES; i += 2, lit += LITERALS / 4) {
+        uint32_t even = 0, odd = 0;
+        for (int n = 0; n < LITERALS / 4; n += 2) {
+            even += lit[n].Freq;
+            odd += lit[n + 1].Freq;
+        }
+        count[i] = even;
+        count[i + 1] = odd;
+        bytes += even + odd;
+    }
+
+    count[SPLIT_LIT_TYPES] = count[SPLIT_LIT_TYPES + 1] = 0;
+    for (int n = 0; n < LENGTH_CODES; n++) {
+        count[SPLIT_LIT_TYPES + (base_length[n] + STD_MIN_MATCH >= 9)] += len[n].Freq;
+        bytes += (uint32_t)len[n].Freq * (base_length[n] + STD_MIN_MATCH);
+    }
+    return bytes;
+}
+
+/* ===========================================================================
+ * Return true if the symbol buffer is full, or if the types of the symbols since the last check
+ * differ enough from the rest of the block to give them their own trees. Otherwise set sym_end to
+ * the next check.
+ */
+int Z_INTERNAL zng_tr_block_ends(deflate_state *s) {
+    const unsigned int sym_full = (s->lit_bufsize - 1) * 3;
+    uint32_t count[SPLIT_TYPES];
+
+    if (s->sym_next >= sym_full)
+        return 1;
+
+    uint32_t block_len = split_count_types(s, count);
+    if (block_len >= SPLIT_MIN_BLOCK) {
+        uint32_t syms = s->sym_next / 3;
+        uint32_t old_syms = s->split_syms;
+        uint32_t new_syms = syms - old_syms;
+
+        if (old_syms > 0) {
+            uint32_t delta = 0;
+            uint32_t cutoff = new_syms * 200 / 512 * old_syms;
+
+            /* The sum of the differences in probability, times old_syms * new_syms */
+            for (int i = 0; i < SPLIT_TYPES; i++) {
+                uint32_t expected = s->split_count[i] * new_syms;
+                uint32_t actual = (count[i] - s->split_count[i]) * old_syms;
+                delta += (actual > expected) ? actual - expected : expected - actual;
+            }
+
+            /* Short blocks need a bigger difference, long ones a smaller one */
+            if (block_len < 10000 && syms < 8192)
+                cutoff += (uint32_t)((uint64_t)cutoff * (8192 - syms) / 8192);
+            if (delta + (block_len / 4096) * old_syms >= cutoff)
+                return 1;
+        }
+        memcpy(s->split_count, count, sizeof(count));
+        s->split_syms = syms;
+    }
+
+    s->sym_end = MIN(s->sym_next + SPLIT_CHECK_SYMS * 3, sym_full);
+    return 0;
 }
 
 /* Queue entries pack freq above the node index, so a single 32-bit compare orders nodes by

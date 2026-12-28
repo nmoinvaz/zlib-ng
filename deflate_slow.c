@@ -6,6 +6,7 @@
 
 #include "zbuild.h"
 #include "deflate.h"
+#include "deflate_lazy_p.h"
 #include "deflate_p.h"
 #include "insert_string_p.h"
 
@@ -21,9 +22,8 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
     int bflush;              /* set if current block must be flushed */
     int level = s->level;
 
-    /* Matches this long or shorter are discarded. Z_FILTERED ignores lengths up to 5, other
-     * strategies discard nothing. */
-    const uint32_t match_discard = (s->strategy == Z_FILTERED) ? 5 : 0;
+    /* Matches this long or shorter are discarded. Z_FILTERED ignores lengths up to 5. */
+    const uint32_t match_discard = (s->strategy == Z_FILTERED) ? 5 : STD_MIN_MATCH - 1;
     /* Same floor for longest_match, kept below good_match. */
     const uint32_t match_floor = MIN(match_discard, s->good_match - 1);
 
@@ -72,14 +72,22 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
             match_len = longest_match(s, hash_head);
             /* Restore the real previous length, the lazy evaluation below relies on it. */
             s->prev_length = prev_length;
-            /* longest_match() sets match_start */
+            /* longest_match() sets match_start, to garbage unless match_len > prev_length */
+            uint32_t match_dist = s->strstart - s->match_start;
 
-            if (match_len <= match_discard) {
-                /* Match not long enough, treat it as no match found, which makes a garbage
+            if (match_len <= match_discard || (match_len > prev_length &&
+                (run_beats_match(s, window + s->strstart, s->lookahead, match_len, match_dist) ||
+                 lits_beat_match(s, window + s->strstart, match_len, match_dist)))) {
+                /* Not worth a match, treat it as no match found, which makes a garbage
                  * match_start that is harmless. */
                 match_len = STD_MIN_MATCH - 1;
             }
         }
+        /* Drop the previous match as well if the one after the current match beats it. */
+        if (s->prev_length >= STD_MIN_MATCH && match_len <= s->prev_length &&
+            lazy_probe(s, window, longest_match))
+            s->prev_length = match_len = STD_MIN_MATCH - 1;
+
         /* If there was a match at the previous step and the current
          * match is not better, output the previous match:
          */
@@ -110,9 +118,9 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
                  * hash chains. Insert only the tail, which spans at least one
                  * period so every phase of the pattern keeps a recent entry.
                  */
-                uint32_t match_dist = s->strstart - 1 - s->prev_match;
+                uint32_t prev_dist = s->strstart - 1 - s->prev_match;
                 /* A tail of 64 strings keeps matches that begin near the end of the pattern. */
-                uint32_t tail_cnt = MAX(match_dist + 2, 64);
+                uint32_t tail_cnt = MAX(prev_dist + 2, 64);
                 if (LIKELY(tail_cnt >= insert_cnt))
                     insert_batch(s, window, s->strstart + 1, insert_cnt);
                 else if (level >= MIN_ROLL_LEVEL)
