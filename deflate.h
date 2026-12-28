@@ -345,8 +345,11 @@ struct ALIGNED_(64) internal_state {
     uint32_t split_count[SPLIT_TYPES];  /* the block's symbols by type at the last split check */
     uint32_t split_syms;                /* total of split_count */
 
+    uint32_t probes;        /* lazy_probe() searches in this block, and how many found a better match */
+    uint32_t probe_hits;
+
     /* Reserved for future use and alignment purposes */
-    int32_t reserved[6];
+    int32_t reserved[4];
 };
 
 typedef enum {

@@ -83,6 +83,11 @@ Z_INTERNAL block_state deflate_slow(deflate_state *s, int flush) {
                 match_len = STD_MIN_MATCH - 1;
             }
         }
+        /* Drop the previous match as well if the one after the current match beats it. */
+        if (s->prev_length >= STD_MIN_MATCH && match_len <= s->prev_length &&
+            lazy_probe(s, window, longest_match))
+            s->prev_length = match_len = STD_MIN_MATCH - 1;
+
         /* If there was a match at the previous step and the current
          * match is not better, output the previous match:
          */

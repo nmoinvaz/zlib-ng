@@ -134,6 +134,7 @@ static void init_block(deflate_state *s) {
 
     memset(s->split_count, 0, sizeof(s->split_count));
     s->split_syms = 0;
+    s->probes = s->probe_hits = 0;
     s->sym_end = (s->lit_bufsize - 1) * 3;
     /* Fixed codes gain nothing from a split */
     if (s->strategy != Z_FIXED)
