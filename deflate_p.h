@@ -78,7 +78,7 @@ static inline int zng_tr_tally_lit(deflate_state *s, unsigned char c) {
     uint32_t _c = c;
     Assert(_c <= (STD_MAX_MATCH-STD_MIN_MATCH), "zng_tr_tally: bad literal");
 #endif
-    return (s->sym_next == s->sym_end);
+    return UNLIKELY(s->sym_next == s->sym_end) && zng_tr_block_ends(s);
 }
 
 static inline int zng_tr_tally_dist(deflate_state* s, uint32_t dist, uint32_t len) {
@@ -99,7 +99,7 @@ static inline int zng_tr_tally_dist(deflate_state* s, uint32_t dist, uint32_t le
 
     s->dyn_ltree[zng_length_code[len] + LITERALS + 1].Freq++;
     s->dyn_dtree[d_code(dist)].Freq++;
-    return (s->sym_next == s->sym_end);
+    return UNLIKELY(s->sym_next == s->sym_end) && zng_tr_block_ends(s);
 }
 
 /* =========================================================================

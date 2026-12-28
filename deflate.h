@@ -291,7 +291,7 @@ struct ALIGNED_(64) internal_state {
 
     unsigned char *sym_buf;       /* buffer for distances and literals/lengths */
     unsigned int sym_next;        /* running index in symbol buffer */
-    unsigned int sym_end;         /* symbol table full when sym_next reaches this */
+    unsigned int sym_end;         /* call zng_tr_block_ends() when sym_next reaches this */
 
     unsigned int opt_len;         /* bit length of current block with optimal trees */
     unsigned int static_len;      /* bit length of current block with static trees */
@@ -340,8 +340,13 @@ struct ALIGNED_(64) internal_state {
     uint32_t max_dist;
     /* Longest match distance, set by deflateInit2() from the window buffer size */
 
+#define SPLIT_LIT_TYPES  8
+#define SPLIT_TYPES      (SPLIT_LIT_TYPES + 2)
+    uint32_t split_count[SPLIT_TYPES];  /* the block's symbols by type at the last split check */
+    uint32_t split_syms;                /* total of split_count */
+
     /* Reserved for future use and alignment purposes */
-    int32_t reserved[17];
+    int32_t reserved[6];
 };
 
 typedef enum {
@@ -446,6 +451,7 @@ void Z_INTERNAL slide_hash_head_c(deflate_state *s);
 
         /* in trees.c */
 void Z_INTERNAL zng_tr_init(deflate_state *s);
+int  Z_INTERNAL zng_tr_block_ends(deflate_state *s);
 void Z_INTERNAL zng_tr_flush_block(deflate_state *s, unsigned char *buf, uint32_t stored_len, int last);
 void Z_INTERNAL zng_tr_flush_bits(deflate_state *s);
 void Z_INTERNAL zng_tr_align(deflate_state *s);
