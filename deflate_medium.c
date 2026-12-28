@@ -4,6 +4,7 @@
  */
 #include "zbuild.h"
 #include "deflate.h"
+#include "deflate_lazy_p.h"
 #include "deflate_p.h"
 #include "functable.h"
 #include "insert_string_p.h"

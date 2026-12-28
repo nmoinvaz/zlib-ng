@@ -89,6 +89,10 @@ static const uint8_t base_length[LENGTH_CODES] = {
  * Initialize the tree data structures for a new zlib stream.
  */
 void Z_INTERNAL zng_tr_init(deflate_state *s) {
+    /* Prices are read from the previous block's trees, and the first block has none */
+    memset(s->dyn_ltree, 0, sizeof(s->dyn_ltree));
+    memset(s->dyn_dtree, 0, sizeof(s->dyn_dtree));
+
     s->l_desc.dyn_tree = s->dyn_ltree;
     s->l_desc.stat_desc = &static_l_desc;
 
