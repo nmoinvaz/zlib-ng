@@ -133,6 +133,32 @@ static inline uint8_t* HALFCHUNKCOPY(uint8_t *out, uint8_t const *from, size_t l
 }
 #endif
 
+/* Repeat the pattern between FROM and OUT, which is longer than one chunk and at most two, for
+   LEN bytes. The pattern is only loaded once, as CHUNKCOPY would wait on each chunk it just
+   stored. LEN must be longer than the pattern. */
+Z_NOINLINE static uint8_t* CHUNKREPEAT(uint8_t *out, uint8_t const *from, size_t len) {
+    uint8_t const *start = out;
+    size_t dist = (size_t)(out - from);
+    chunk_t head, tail;
+
+    loadchunk(from, &head);
+    loadchunk(out - sizeof(chunk_t), &tail);
+    do {
+        storechunk(out, &head);
+        storechunk(out + dist - sizeof(chunk_t), &tail);
+        out += dist;
+        len -= dist;
+    } while (len >= dist);
+
+    if (len > sizeof(chunk_t))
+        storechunk(out, &head);
+    /* The last store stops at the end of the copy */
+    loadchunk(start + len - sizeof(chunk_t), &tail);
+    out += len;
+    storechunk(out - sizeof(chunk_t), &tail);
+    return out;
+}
+
 /* Copy DIST bytes from OUT - DIST into OUT + DIST * k, for 0 <= k < LEN/DIST.
    Return OUT + LEN. */
 static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
@@ -173,6 +199,9 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
      * of going to CHUNKCOPY. CHUNKCOPY would read its source one chunk behind the store it
      * just issued, so every iteration waits on store to load forwarding. */
     if (dist >= len || dist > sizeof(chunk_t)) {
+        /* Shorter copies finish before the waits in CHUNKCOPY add up */
+        if (dist <= 2 * sizeof(chunk_t) && len > 4 * sizeof(chunk_t))
+            return CHUNKREPEAT(out, from, len);
         return CHUNKCOPY(out, from, len);
     }
 
